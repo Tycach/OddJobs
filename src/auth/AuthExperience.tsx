@@ -36,8 +36,6 @@ type AuthExperienceProps = {
 
   chooseWorkspace: (role: Role) => void
 
-  changeWorkspace: () => void
-
   goHome: () => void
 
   createAccount: (role: "consumer" | "provider") => void
@@ -85,7 +83,6 @@ export default function AuthExperience({
 
   chooseWorkspace,
 
-  changeWorkspace,
   goHome,
   createAccount,
   goToLogin,
@@ -745,16 +742,6 @@ export default function AuthExperience({
               ← OddJobs home
             </button>
           )}
-          {initialRole && initialStage !== "signup" && (stage === "login" || stage === "signup") && (
-            <button
-              type="button"
-              className="auth-back"
-              onClick={changeWorkspace}
-            >
-              ← Change workspace
-            </button>
-          )}
-
           {stage === "role" && (
             <>
               <p className="auth-accent-line" />

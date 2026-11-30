@@ -609,34 +609,6 @@ function AppShell() {
     setRoute(nextRoute)
     setMobileMenuOpen(false)
   }
-  const goWorkspacePicker = () => {
-    if (!auth.profile) {
-      navigate("consumer", "workspace")
-      return
-    }
-
-    void auth
-      .refreshProfile()
-      .then((profile) => {
-        const availableRoles =
-          profile?.roles.filter((candidate): candidate is Role =>
-            workspaceRoles.includes(candidate as Role),
-          ) ?? []
-        const pickerRole = availableRoles.includes(role)
-          ? role
-          : (availableRoles[0] ?? role)
-        const nextRoute = { role: pickerRole, screen: "workspace" as const }
-        window.history.pushState(null, "", workspacePath(nextRoute))
-        setRoute(nextRoute)
-        setMobileMenuOpen(false)
-        window.scrollTo({ top: 0, behavior: "smooth" })
-      })
-      .catch((error: unknown) => {
-        console.error("Unable to refresh available workspaces.", error)
-        setStorageError("Your workspaces could not be refreshed. Please try again.")
-      })
-  }
-
   useEffect(() => {
     if (!mobileMenuOpen) return
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -816,7 +788,6 @@ function AppShell() {
           initialRole="consumer"
           initialStage="recovery"
           chooseWorkspace={chooseWorkspace}
-          changeWorkspace={goWorkspacePicker}
           goHome={goWelcome}
           createAccount={openSignup}
           goToLogin={openLogin}
@@ -832,7 +803,6 @@ function AppShell() {
           initialRole="consumer"
           initialStage="policyConsent"
           chooseWorkspace={chooseWorkspace}
-          changeWorkspace={goWorkspacePicker}
           goHome={goWelcome}
           createAccount={openSignup}
           goToLogin={openLogin}
@@ -1046,7 +1016,6 @@ function AppShell() {
           initialIntent={screen === "signupWorker" ? "supplier" : screen === "signupHirer" ? "customer" : undefined}
           initialStage={screen === "workspace" ? "role" : screen === "login" ? "login" : "signup"}
           chooseWorkspace={chooseWorkspace}
-          changeWorkspace={goWorkspacePicker}
           goHome={goWelcome}
           createAccount={openSignup}
           goToLogin={openLogin}
@@ -1163,17 +1132,6 @@ function AppShell() {
                   </button>
                 ))}
               </nav>
-              {role !== "admin" && <button
-                className="mobile-drawer-language mobile-workspace-change"
-                onClick={() => {
-                  setMobileMenuOpen(false)
-                  goWorkspacePicker()
-                }}
-              >
-                <Icon name="users" />
-                <span>Change workspace</span>
-                <Icon name="chevron" size={16} />
-              </button>}
               <button
                 className="mobile-drawer-language"
                 onClick={() =>
@@ -1228,10 +1186,6 @@ function AppShell() {
             ))}
           </nav>
           <div className="sidebar-bottom">
-            {role !== "admin" && <button onClick={goWorkspacePicker}>
-              <Icon name="users" />
-              <span>Change workspace</span>
-            </button>}
             <button onClick={() => navigate(role, "settings")}>
               <Icon name="settings" />
               <span>Settings</span>
