@@ -1163,7 +1163,7 @@ function AppShell() {
                   </button>
                 ))}
               </nav>
-              <button
+              {role !== "admin" && <button
                 className="mobile-drawer-language mobile-workspace-change"
                 onClick={() => {
                   setMobileMenuOpen(false)
@@ -1173,7 +1173,7 @@ function AppShell() {
                 <Icon name="users" />
                 <span>Change workspace</span>
                 <Icon name="chevron" size={16} />
-              </button>
+              </button>}
               <button
                 className="mobile-drawer-language"
                 onClick={() =>
@@ -1228,10 +1228,10 @@ function AppShell() {
             ))}
           </nav>
           <div className="sidebar-bottom">
-            <button onClick={goWorkspacePicker}>
+            {role !== "admin" && <button onClick={goWorkspacePicker}>
               <Icon name="users" />
               <span>Change workspace</span>
-            </button>
+            </button>}
             <button onClick={() => navigate(role, "settings")}>
               <Icon name="settings" />
               <span>Settings</span>
