@@ -1092,6 +1092,15 @@ function AppShell() {
               <Icon name="bell" />
               {unreadNotificationCount > 0 && <span className="notification-count" aria-hidden="true">{unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}</span>}
             </button>}
+            {role === "admin" && <button
+              className="admin-header-signout"
+              type="button"
+              disabled={signingOut}
+              onClick={() => void signOutAndReturnToLogin()}
+            >
+              <Icon name="logout" />
+              <span>{signingOut ? "Signing out…" : "Sign out"}</span>
+            </button>}
             <Avatar
               src={auth.getProfileAvatarUrl(auth.profile?.avatarPath)}
               name={auth.profile?.displayName ?? "Current user"}
