@@ -7,7 +7,6 @@ export type AuthenticatedPrincipal = {
 
   displayName: string | null
 
-  accountIntent?: "customer" | "supplier"
 }
 
 export type UserProfile = {
@@ -296,6 +295,10 @@ export type MarketplaceNotification = {
   createdAt: string
 }
 
+export type MarketplaceNotificationPage = AdminPage<MarketplaceNotification> & {
+  unreadCount: number
+}
+
 export type AdminMarketplaceJob = MarketplaceJob & {
   customerDisplayName: string
   quotes: MarketplaceQuote[]
@@ -442,7 +445,7 @@ export interface MarketplaceStore {
 
   removeSavedProvider?(customerId: string, providerId: string): Promise<void>
 
-  listNotifications?(userId: string, limit: number, offset: number): Promise<AdminPage<MarketplaceNotification>>
+  listNotifications?(userId: string, limit: number, offset: number): Promise<MarketplaceNotificationPage>
 
   markNotificationRead?(userId: string, notificationId: string): Promise<boolean>
 

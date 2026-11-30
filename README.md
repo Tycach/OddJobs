@@ -19,6 +19,9 @@ recording does not collect funds or provide escrow or automated payouts.
 - `docs/scalability-security-plan.md` records scale targets, architecture,
   current controls, and the remaining infrastructure work for a million-user
   growth target.
+- `docs/authentication-workspace-flows.md` documents the shared sign-in page,
+  separate hirer and worker signup journeys, role-based routing, and admin
+  invitation boundary.
 
 ## Run locally
 
@@ -39,6 +42,16 @@ For Supabase Auth, set the public Supabase URL and
 phone/OTP, Google, and Apple providers and their redirect URLs in Supabase.
 The browser publishable key is public configuration; never put database
 passwords or Supabase secret keys in Vite variables.
+
+Sign-in uses the shared `/login` route for hirers, workers, and staff. New hirer
+and worker accounts start at `/signup/hirer` and `/signup/worker`. The signup
+journey selected in the browser is not an authorization grant: workspace roles
+come from the authenticated API profile. Admin accounts remain provisioned by
+trusted staff and use the same login page; one-time invitations continue
+through `/adminInviteAccept`. See
+[`docs/authentication-workspace-flows.md`](docs/authentication-workspace-flows.md)
+for return-path validation, multi-workspace behavior, callback handling, and
+the review checklist.
 
 For the API, configure `DATABASE_URL`, `DATABASE_POOL_MAX`, `SUPABASE_URL`,
 `SUPABASE_PUBLISHABLE_KEY`, and the exact `WEB_ORIGIN` in `apps/api/.env`.

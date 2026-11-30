@@ -19,15 +19,15 @@ export const prototypePreviewScreens: readonly Screen[] = [
 
 export const roleHomes: Record<Role, Screen> = {
   consumer: "home",
-  provider: "feed",
+  provider: "providerHome",
   admin: "overview",
   support: "disputes",
   partner: "programmes",
 }
 
 export const workspaceLabels: Record<Role, string> = {
-  consumer: "Hire a worker",
-  provider: "Find work",
+  consumer: "Hirer workspace",
+  provider: "Worker workspace",
   admin: "Admin workspace",
   support: "Support workspace",
   partner: "Partner workspace",
@@ -71,6 +71,7 @@ export const navigation: Record<Role, { label: string; icon: string; screen: Scr
   provider: [
     { label: "Find jobs", icon: "search", screen: "feed" },
     { label: "Dashboard", icon: "grid", screen: "providerHome" },
+    { label: "My profile", icon: "users", screen: "profile" },
     { label: "ID verification", icon: "shield", screen: "providerVerification" },
     { label: "My proposals", icon: "briefcase", screen: "providerBids" },
     { label: "My work", icon: "briefcase", screen: "management" },
@@ -113,6 +114,9 @@ export const navigation: Record<Role, { label: string; icon: string; screen: Scr
 }
 
 export function getWorkspaceRoute(pathname: string): WorkspaceRoute {
+  if (pathname === "/adminInviteAccept") return { role: "admin", screen: "adminInviteAccept" }
+  if (pathname === "/signup/hirer") return { role: "consumer", screen: "signupHirer" }
+  if (pathname === "/signup/worker") return { role: "provider", screen: "signupWorker" }
   const [, roleSegment, screenSegment] = pathname.split("/")
   const role = workspaceRoles.find((candidate) => candidate === roleSegment)
 
@@ -128,14 +132,82 @@ export function getWorkspaceRoute(pathname: string): WorkspaceRoute {
 export function getAuthenticatedRoute(
   pathname: string,
   authenticatedRoles: Role[],
+  search = "",
 ): WorkspaceRoute {
   const requested = getWorkspaceRoute(pathname)
-  const isPublicScreen = ["welcome", "workspace", "login", "adminInviteAccept"].includes(requested.screen)
+  const isPublicScreen = ["welcome", "workspace", "login", "signupHirer", "signupWorker", "adminInviteAccept"].includes(requested.screen)
 
   if (authenticatedRoles.length === 0) {
     return isPublicScreen
       ? requested
       : { role: requested.role, screen: "login" }
+  }
+
+  if (requested.screen === "login") {
+    const params = new URLSearchParams(search)
+    const next = params.get("next")
+    let returnRole: Role | null = null
+    if (next && next.startsWith("/") && !next.startsWith("//")) {
+      try {
+        const destination = new URL(next, "https://oddjobs.invalid")
+        if (destination.origin === "https://oddjobs.invalid") {
+          const candidate = getWorkspaceRoute(destination.pathname)
+          if (!["welcome", "workspace", "login", "signupHirer", "signupWorker", "adminInviteAccept"].includes(candidate.screen)) {
+            returnRole = candidate.role
+          }
+          if (
+            authenticatedRoles.includes(candidate.role) &&
+            roleScreens[candidate.role].includes(candidate.screen) &&
+            !["login", "workspace", "adminInviteAccept"].includes(candidate.screen) &&
+            !(candidate.role === "consumer" && authenticatedRoles.includes("admin"))
+          ) return candidate
+        }
+      } catch {
+        // Ignore malformed return paths and continue with the workspace hint.
+      }
+    }
+
+    const requestedWorkspace = params.get("workspace")
+    const legacyWorkspace = pathname !== "/login" ? requested.role : null
+    const hintedRole = workspaceRoles.includes(requestedWorkspace as Role)
+      ? requestedWorkspace as Role
+      : legacyWorkspace ?? returnRole
+    if (hintedRole === "consumer" && authenticatedRoles.includes("admin")) {
+      // Admin identities are also bootstrapped with a consumer role. Do not
+      // let a stale hirer login link route staff into the hirer dashboard.
+      return { role: "admin", screen: roleHomes.admin }
+    }
+    if (hintedRole && authenticatedRoles.includes(hintedRole)) {
+      return { role: hintedRole, screen: roleHomes[hintedRole] }
+    }
+    if (hintedRole === "provider" && authenticatedRoles.includes("consumer")) {
+      return { role: "consumer", screen: "providerApply" }
+    }
+    if (hintedRole) {
+      // A requested staff or workspace destination must not silently fall back
+      // to a different workspace when the signed-in profile lacks that role.
+      const defaultRole = authenticatedRoles[0] ?? "consumer"
+      return { role: defaultRole, screen: "workspace" }
+    }
+    if (authenticatedRoles.length === 1) {
+      const onlyRole = authenticatedRoles[0]
+      return { role: onlyRole, screen: roleHomes[onlyRole] }
+    }
+    const defaultRole = authenticatedRoles[0] ?? "consumer"
+    return { role: defaultRole, screen: "workspace" }
+  }
+
+  if (requested.screen === "signupHirer") {
+    if (authenticatedRoles.includes("consumer")) return { role: "consumer", screen: roleHomes.consumer }
+    const defaultRole = authenticatedRoles[0] ?? "consumer"
+    return { role: defaultRole, screen: authenticatedRoles.length > 1 ? "workspace" : roleHomes[defaultRole] }
+  }
+
+  if (requested.screen === "signupWorker") {
+    if (authenticatedRoles.includes("provider")) return { role: "provider", screen: roleHomes.provider }
+    if (authenticatedRoles.includes("consumer")) return { role: "consumer", screen: "providerApply" }
+    const defaultRole = authenticatedRoles[0] ?? "consumer"
+    return { role: defaultRole, screen: authenticatedRoles.length > 1 ? "workspace" : roleHomes[defaultRole] }
   }
 
   if (!authenticatedRoles.includes(requested.role) && requested.screen !== "adminInviteAccept") {
@@ -153,5 +225,9 @@ export function getAuthenticatedRoute(
 }
 
 export function workspacePath({ role, screen }: WorkspaceRoute) {
+  if (screen === "login") return `/login?workspace=${role}`
+  if (screen === "signupHirer") return "/signup/hirer"
+  if (screen === "signupWorker") return "/signup/worker"
+  if (screen === "adminInviteAccept") return "/adminInviteAccept"
   return screen === "welcome" ? "/" : `/${role}/${screen}`
 }

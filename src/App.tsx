@@ -4,6 +4,7 @@ import {
   checkApiReadiness,
   useAuth,
   type AdminAccess,
+  type MarketplaceNotification,
 } from "./auth/AuthProvider"
 import AuthExperience from "./auth/AuthExperience"
 import ProviderApplicationScreen from "./auth/ProviderApplicationScreen"
@@ -304,13 +305,17 @@ function AppShell() {
       workspaceRoles.includes(candidate as Role),
     ) ?? []
   const [route, setRoute] = useState<WorkspaceRoute>(() =>
-    getAuthenticatedRoute(window.location.pathname, []),
+    getAuthenticatedRoute(window.location.pathname, [], window.location.search),
   )
   const [selectedProviderId, setSelectedProviderId] = useState<string | null>(
     () => new URLSearchParams(window.location.search).get("provider"),
   )
   const [selectedDisputeListingId, setSelectedDisputeListingId] = useState<string | null>(null)
   const [routeNotice, setRouteNotice] = useState("")
+  const [unreadNotificationCount, setUnreadNotificationCount] = useState(0)
+  const [notificationToast, setNotificationToast] = useState<MarketplaceNotification | null>(null)
+  const seenNotificationIds = useRef<Set<string> | null>(null)
+  const notificationRefreshRunning = useRef(false)
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [adminAccess, setAdminAccess] = useState<AdminAccess | null>(null)
   const [adminAccessUserId, setAdminAccessUserId] = useState<string | null>(null)
@@ -333,6 +338,67 @@ function AppShell() {
       ? navigation.admin.filter((item) => currentAdminAccess.screens.includes(item.screen))
       : navigation.admin.filter((item) => item.screen === "overview")
     : navigation[role]
+  useEffect(() => {
+    seenNotificationIds.current = null
+    setUnreadNotificationCount(0)
+    setNotificationToast(null)
+    if (!auth.profile?.id || !roleScreens[role].includes("notifications")) return
+
+    let active = true
+    let unsubscribe: (() => void) | undefined
+    const refreshNotifications = async (showNewBidAlert: boolean) => {
+      if (notificationRefreshRunning.current) return
+      notificationRefreshRunning.current = true
+      try {
+        const page = await auth.getMarketplaceNotifications(20, 0)
+        if (!active) return
+        setUnreadNotificationCount(page.unreadCount)
+        if (seenNotificationIds.current === null) {
+          seenNotificationIds.current = new Set(page.items.map((item) => item.id))
+          return
+        }
+        const seen = seenNotificationIds.current
+        const newItems = page.items.filter((item) => !seen.has(item.id))
+        for (const item of newItems) seen.add(item.id)
+        if (showNewBidAlert) {
+          const declinedBid = newItems.find((item) => item.type === "quote.declined")
+          if (declinedBid) setNotificationToast(declinedBid)
+        }
+      } catch {
+        // Keep the last unread count while the API reconnects.
+      } finally {
+        notificationRefreshRunning.current = false
+      }
+    }
+    const refreshForLocalRead = () => void refreshNotifications(false)
+    const refreshWhenVisible = () => {
+      if (document.visibilityState === "visible") void refreshNotifications(true)
+    }
+
+    void refreshNotifications(false)
+    const timer = window.setInterval(() => void refreshNotifications(true), 10000)
+    document.addEventListener("visibilitychange", refreshWhenVisible)
+    window.addEventListener("oddjobs:notifications-changed", refreshForLocalRead)
+    try {
+      unsubscribe = auth.subscribeMarketplaceChanges(() => void refreshNotifications(true))
+    } catch {
+      // The timed refresh remains available when Supabase Realtime is disabled.
+    }
+    return () => {
+      active = false
+      window.clearInterval(timer)
+      document.removeEventListener("visibilitychange", refreshWhenVisible)
+      window.removeEventListener("oddjobs:notifications-changed", refreshForLocalRead)
+      unsubscribe?.()
+      notificationRefreshRunning.current = false
+    }
+  }, [auth.getMarketplaceNotifications, auth.profile?.id, auth.subscribeMarketplaceChanges, role])
+
+  useEffect(() => {
+    if (!notificationToast) return
+    const timer = window.setTimeout(() => setNotificationToast(null), 9000)
+    return () => window.clearTimeout(timer)
+  }, [notificationToast])
   useEffect(() => {
     if (role !== "admin" || !auth.profile) {
       setAdminAccess(null)
@@ -406,12 +472,6 @@ function AppShell() {
     window.history.replaceState(null, "", workspacePath(nextRoute))
     setRoute(nextRoute)
   }, [role, route.screen, currentAdminAccess])
-  useEffect(() => {
-    if (role !== "provider" || screen !== "profile") return
-    const nextRoute: WorkspaceRoute = { role: "provider", screen: "settings" }
-    window.history.replaceState(null, "", workspacePath(nextRoute))
-    setRoute(nextRoute)
-  }, [role, screen])
   const updateStore = (
     update: Partial<DemoStore> | ((current: DemoStore) => DemoStore),
   ) => {
@@ -442,7 +502,62 @@ function AppShell() {
     setMobileMenuOpen(false)
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
+  const openLogin = (workspace?: "consumer" | "provider" | "admin", nextPath?: string) => {
+    const params = new URLSearchParams()
+    if (workspace) params.set("workspace", workspace)
+    if (nextPath) params.set("next", nextPath)
+    const query = params.toString()
+    const path = query ? `/login?${query}` : "/login"
+    window.history.pushState(null, "", path)
+    setRoute({ role: "consumer", screen: "login" })
+    setRouteNotice("")
+    setMobileMenuOpen(false)
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
+  const openSignup = (audience: "consumer" | "provider") => {
+    if (auth.profile) {
+      if (audience === "provider" && !authenticatedRoles.includes("provider") && authenticatedRoles.includes("consumer")) {
+        navigate("consumer", "providerApply")
+        return
+      }
+      if (authenticatedRoles.includes(audience)) {
+        navigate(audience, roleHomes[audience])
+        return
+      }
+      const currentRole = authenticatedRoles[0] ?? "consumer"
+      const nextRoute = { role: currentRole, screen: authenticatedRoles.length > 1 ? "workspace" as const : roleHomes[currentRole] }
+      window.history.pushState(null, "", workspacePath(nextRoute))
+      setRoute(nextRoute)
+      setRouteNotice("You are already signed in. Choose an available workspace or sign out before creating another account.")
+      return
+    }
+    const nextRoute: WorkspaceRoute = audience === "provider"
+      ? { role: "provider", screen: "signupWorker" }
+      : { role: "consumer", screen: "signupHirer" }
+    window.history.pushState(null, "", workspacePath(nextRoute))
+    setRoute(nextRoute)
+    setRouteNotice("")
+    setMobileMenuOpen(false)
+    window.scrollTo({ top: 0, behavior: "smooth" })
+  }
   const go = (next: Screen) => navigate(role, next)
+  const openNotificationToast = () => {
+    if (!notificationToast) return
+    const selected = notificationToast
+    setNotificationToast(null)
+    if (!selected.readAt) {
+      setUnreadNotificationCount((count) => Math.max(0, count - 1))
+      void auth.markMarketplaceNotificationRead(selected.id)
+        .then(() => window.dispatchEvent(new Event("oddjobs:notifications-changed")))
+        .catch(() => {})
+    }
+    if (selected.type === "quote.declined" && selected.jobId && authenticatedRoles.includes("provider")) {
+      updateStore({ selectedJobId: selected.jobId, selectedJobNumber: 0 })
+      navigate("provider", "jobDetail")
+      return
+    }
+    navigate(role, "notifications")
+  }
   const openProvider = (providerId: string) => {
     navigate("consumer", "profile")
     setSelectedProviderId(providerId)
@@ -539,14 +654,40 @@ function AppShell() {
   useEffect(() => {
     if (auth.loading) return
     const syncRoute = () => {
-      setSelectedProviderId(new URLSearchParams(window.location.search).get("provider"))
+      const browserParams = new URLSearchParams(window.location.search)
+      let requestedProviderId = browserParams.get("provider")
+      const nextPath = browserParams.get("next")
+      if (!requestedProviderId && nextPath?.startsWith("/") && !nextPath.startsWith("//")) {
+        try {
+          requestedProviderId = new URL(nextPath, window.location.origin).searchParams.get("provider")
+        } catch {
+          requestedProviderId = null
+        }
+      }
+      setSelectedProviderId(requestedProviderId)
       const requestedRoute = getWorkspaceRoute(window.location.pathname)
-      const wasWorkspaceLogin = requestedRoute.screen === "login"
+      const requestedWorkspace = browserParams.get("workspace")
+      const workspaceHint = workspaceRoles.includes(requestedWorkspace as Role)
+        ? requestedWorkspace as Role
+        : requestedRoute.screen === "login" && window.location.pathname !== "/login"
+          ? requestedRoute.role
+          : null
       if (
         authenticatedRoles.length > 0 &&
+        workspaceHint &&
+        !authenticatedRoles.includes(workspaceHint) &&
+        !(workspaceHint === "provider" && authenticatedRoles.includes("consumer"))
+      ) {
+        const attempted = workspaceLabels[workspaceHint]
+        const available = workspaceLabels[authenticatedRoles[0] ?? "consumer"]
+        setRouteNotice(`This account does not have access to ${attempted}. You are signed in to ${available}.`)
+      } else if (
+        authenticatedRoles.length > 0 &&
         !authenticatedRoles.includes(requestedRoute.role) &&
-        (wasWorkspaceLogin ||
-          window.location.pathname.startsWith(`/${requestedRoute.role}`))
+        requestedRoute.screen !== "login" &&
+        requestedRoute.screen !== "signupHirer" &&
+        requestedRoute.screen !== "signupWorker" &&
+        window.location.pathname.startsWith(`/${requestedRoute.role}`)
       ) {
         const attempted = workspaceLabels[requestedRoute.role]
         const available = workspaceLabels[authenticatedRoles[0] ?? "consumer"]
@@ -556,10 +697,42 @@ function AppShell() {
       } else {
         setRouteNotice("")
       }
-      const nextRoute = getAuthenticatedRoute(window.location.pathname, authenticatedRoles)
+      const nextRoute = getAuthenticatedRoute(window.location.pathname, authenticatedRoles, window.location.search)
       setRoute(nextRoute)
-      const canonicalPath = workspacePath(nextRoute)
-      if (window.location.pathname !== canonicalPath) {
+      const isPublicRoute = ["welcome", "workspace", "login", "signupHirer", "signupWorker", "adminInviteAccept"].includes(requestedRoute.screen)
+      const returnPath = browserParams.get("next")
+      let canonicalPath: string
+      if (authenticatedRoles.length === 0 && !isPublicRoute) {
+        const params = new URLSearchParams()
+        params.set("workspace", requestedRoute.role)
+        params.set("next", `${window.location.pathname}${window.location.search}`)
+        canonicalPath = `/login?${params.toString()}`
+      } else if (nextRoute.screen === "login") {
+        const loginParams = new URLSearchParams(window.location.search)
+        if (!loginParams.has("workspace") && window.location.pathname !== "/login") {
+          loginParams.set("workspace", requestedRoute.role)
+        }
+        const loginQuery = loginParams.toString()
+        canonicalPath = loginQuery ? `/login?${loginQuery}` : "/login"
+      } else if (window.location.pathname === "/login" && returnPath?.startsWith("/") && !returnPath.startsWith("//")) {
+        try {
+          const destination = new URL(returnPath, window.location.origin)
+          const destinationRoute = getWorkspaceRoute(destination.pathname)
+          const isWorkspaceScreen = !["welcome", "workspace", "login", "signupHirer", "signupWorker", "adminInviteAccept"].includes(destinationRoute.screen)
+          canonicalPath = destination.origin === window.location.origin &&
+            isWorkspaceScreen &&
+            authenticatedRoles.includes(destinationRoute.role) &&
+            destinationRoute.role === nextRoute.role &&
+            destinationRoute.screen === nextRoute.screen
+            ? returnPath
+            : workspacePath(nextRoute)
+        } catch {
+          canonicalPath = workspacePath(nextRoute)
+        }
+      } else {
+        canonicalPath = workspacePath(nextRoute)
+      }
+      if (`${window.location.pathname}${window.location.search}` !== canonicalPath) {
         window.history.replaceState(null, "", canonicalPath)
       }
     }
@@ -645,6 +818,8 @@ function AppShell() {
           chooseWorkspace={chooseWorkspace}
           changeWorkspace={goWorkspacePicker}
           goHome={goWelcome}
+          createAccount={openSignup}
+          goToLogin={openLogin}
         />
       </DemoContext.Provider>
     )
@@ -659,6 +834,8 @@ function AppShell() {
           chooseWorkspace={chooseWorkspace}
           changeWorkspace={goWorkspacePicker}
           goHome={goWelcome}
+          createAccount={openSignup}
+          goToLogin={openLogin}
         />
       </DemoContext.Provider>
     )
@@ -735,7 +912,9 @@ function AppShell() {
       case "map":
         return <CustomerScreens screen="map" go={go} onOpenProvider={openProvider} />
       case "profile":
-        return role === "provider" ? <CustomerScreens screen="settings" go={go} onOpenProvider={openProvider} /> : <ProviderProfile providerId={selectedProviderId} onPostJob={() => go("post")} />
+        return role === "provider"
+          ? <CustomerScreens screen="settings" go={go} onOpenProvider={openProvider} profileView />
+          : <ProviderProfile providerId={selectedProviderId} onPostJob={() => go("post")} />
       case "post":
         return <CustomerScreens screen="post" go={go} onOpenProvider={openProvider} />
       case "jobs":
@@ -851,22 +1030,26 @@ function AppShell() {
     return (
       <Suspense fallback={<p className="center-note" role="status">Loading OddJobs…</p>}>
         <LandingPage
-          onSignIn={() => navigate("consumer", "workspace")}
-          onLogin={(nextRole) => navigate(nextRole, "login")}
+          onSignIn={() => openLogin()}
+          onCreateAccount={openSignup}
+          onContinueAs={(nextRole, nextPath) => openLogin(nextRole, nextPath)}
         />
       </Suspense>
     )
   }
-  if (screen === "workspace" || screen === "login")
+  if (screen === "workspace" || screen === "login" || screen === "signupHirer" || screen === "signupWorker")
     return (
       <DemoContext.Provider value={{ store, updateStore }}>
         <AuthExperience
           key={`${role}-${screen}`}
-          initialRole={screen === "login" ? role : null}
-          initialStage={screen === "workspace" ? "role" : "login"}
+          initialRole={screen === "signupHirer" ? "consumer" : screen === "signupWorker" ? "provider" : null}
+          initialIntent={screen === "signupWorker" ? "supplier" : screen === "signupHirer" ? "customer" : undefined}
+          initialStage={screen === "workspace" ? "role" : screen === "login" ? "login" : "signup"}
           chooseWorkspace={chooseWorkspace}
           changeWorkspace={goWorkspacePicker}
           goHome={goWelcome}
+          createAccount={openSignup}
+          goToLogin={openLogin}
         />
       </DemoContext.Provider>
     )
@@ -901,27 +1084,35 @@ function AppShell() {
               {store.language}{" "}
               <span>/ {store.language === "EN" ? "SW" : "EN"}</span>
             </button>
-            <button
+            {roleScreens[role].includes("notifications") && <button
               className="icon-button"
-              aria-label="Notifications"
-              onClick={() =>
-                navigate(
-                  role,
-                  roleScreens[role].includes("notifications")
-                    ? "notifications"
-                    : roleHomes[role],
-                )
-              }
+              aria-label={unreadNotificationCount ? `Notifications, ${unreadNotificationCount} unread` : "Notifications"}
+              onClick={() => navigate(role, "notifications")}
             >
               <Icon name="bell" />
-              <i />
-            </button>
+              {unreadNotificationCount > 0 && <span className="notification-count" aria-hidden="true">{unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}</span>}
+            </button>}
             <Avatar
               src={auth.getProfileAvatarUrl(auth.profile?.avatarPath)}
               name={auth.profile?.displayName ?? "Current user"}
             />
           </div>
         </header>
+        {notificationToast && (
+          <aside className="marketplace-notification-toast" role="status" aria-live="polite">
+            <div className="marketplace-notification-toast-copy">
+              <span className="eyebrow">New bid update</span>
+              <strong>{notificationToast.title}</strong>
+              <p>{notificationToast.body}</p>
+            </div>
+            <div className="marketplace-notification-toast-actions">
+              <button type="button" onClick={openNotificationToast}>
+                {notificationToast.type === "quote.declined" ? "View my bid" : "View update"}
+              </button>
+              <button type="button" className="marketplace-notification-toast-dismiss" aria-label="Dismiss notification" onClick={() => setNotificationToast(null)}>×</button>
+            </div>
+          </aside>
+        )}
         {mobileMenuOpen && (
           <>
             <button
@@ -932,11 +1123,11 @@ function AppShell() {
             <aside
               className="mobile-drawer"
               id="mobile-navigation"
-              aria-label={`${role} workspace navigation`}
+              aria-label={`${workspaceLabels[role]} navigation`}
             >
               <div className="mobile-drawer-heading">
                 <span className="workspace-label">
-                  {role === "consumer" ? "Your account" : `${role} workspace`}
+                  {workspaceLabels[role]}
                 </span>
                 <button
                   className="icon-button"
@@ -959,6 +1150,7 @@ function AppShell() {
                   >
                     <Icon name={item.icon} />
                     <span>{item.label}</span>
+                    {item.screen === "notifications" && unreadNotificationCount > 0 && <span className="navigation-notification-count">{unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}</span>}
                   </button>
                 ))}
               </nav>
@@ -1008,7 +1200,7 @@ function AppShell() {
         {storageError && <div className="network-banner network-banner-warning" role="alert"><span><i />Notice</span><b>{storageError}</b><button className="connection-retry" onClick={() => setStorageError("")} aria-label="Dismiss notice"><Icon name="close" size={16} /></button></div>}
         <aside className="sidebar">
           <div className="workspace-label">
-            {role === "consumer" ? "HIRING WORKSPACE" : role === "provider" ? "WORKER WORKSPACE" : `${role} workspace`}
+            {role === "consumer" ? "HIRER WORKSPACE" : role === "provider" ? "WORKER WORKSPACE" : `${role} workspace`}
           </div>
           <nav>
             {workspaceNavigation.map((n) => (
@@ -1022,6 +1214,7 @@ function AppShell() {
               >
                 <Icon name={n.icon} />
                 <span>{n.label}</span>
+                {n.screen === "notifications" && unreadNotificationCount > 0 && <span className="navigation-notification-count">{unreadNotificationCount > 99 ? "99+" : unreadNotificationCount}</span>}
               </button>
             ))}
           </nav>

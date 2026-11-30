@@ -115,6 +115,24 @@ const adminScreensByRole: Record<AdminMemberRole, string[]> = {
   ANALYST: ["overview", "actionCenter", "analytics", "monitoring", "audit"],
 }
 
+function isPrivateDevelopmentOrigin(origin: string) {
+  try {
+    const url = new URL(origin)
+    if (url.protocol !== "http:" || url.port !== "8443") return false
+    const host = url.hostname.replace(/^\[|\]$/g, "")
+    if (["localhost", "127.0.0.1", "::1"].includes(host)) return true
+    const octets = host.split(".").map(Number)
+    if (octets.length !== 4 || octets.some((part) => !Number.isInteger(part) || part < 0 || part > 255)) return false
+    const firstOctet = octets[0] ?? -1
+    const secondOctet = octets[1] ?? -1
+    return firstOctet === 10 ||
+      (firstOctet === 172 && secondOctet >= 16 && secondOctet <= 31) ||
+      (firstOctet === 192 && secondOctet === 168)
+  } catch {
+    return false
+  }
+}
+
 declare module "fastify" {
   interface FastifyRequest {
     authPrincipal: AuthenticatedPrincipal | null
@@ -225,7 +243,10 @@ export async function buildApp({
 
   await app.register(cors, {
     origin: (origin, callback) => {
-      callback(null, origin === config.webOrigin ? origin : false)
+      const allowedOrigins = new Set([config.webOrigin, ...(config.webOrigins ?? [])])
+      const allowed = allowedOrigins.has(origin ?? "") ||
+        (config.environment === "development" && isPrivateDevelopmentOrigin(origin ?? ""))
+      callback(null, allowed ? origin ?? false : false)
     },
 
     methods: ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
@@ -397,15 +418,7 @@ export async function buildApp({
           .send({ error: "Marketplace authorization is unavailable." })
     }
 
-    let profile = await profileStore.getProfile(request.authPrincipal.id)
-    if (
-      allowedRoles.includes("provider") &&
-      request.authPrincipal.accountIntent === "supplier" &&
-      !profile?.roles.includes("provider")
-    ) {
-      await profileStore.bootstrapProfile(request.authPrincipal)
-      profile = await profileStore.getProfile(request.authPrincipal.id)
-    }
+    const profile = await profileStore.getProfile(request.authPrincipal.id)
     if (
         !profile ||
         profile.status !== "active" ||
@@ -912,7 +925,7 @@ export async function buildApp({
         security: [{ bearerAuth: [] }],
         querystring: notificationsQuerySchema,
         response: {
-          200: { type: "object", additionalProperties: false, required: ["items", "total", "limit", "offset"], properties: { items: { type: "array", items: notificationResponseSchema }, total: { type: "integer" }, limit: { type: "integer" }, offset: { type: "integer" } } },
+          200: { type: "object", additionalProperties: false, required: ["items", "total", "limit", "offset", "unreadCount"], properties: { items: { type: "array", items: notificationResponseSchema }, total: { type: "integer" }, limit: { type: "integer" }, offset: { type: "integer" }, unreadCount: { type: "integer", minimum: 0 } } },
           401: marketplaceErrorSchema,
           403: marketplaceErrorSchema,
           503: marketplaceErrorSchema,

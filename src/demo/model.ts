@@ -8,6 +8,8 @@ export type Screen =
   | "welcome"
   | "workspace"
   | "login"
+  | "signupHirer"
+  | "signupWorker"
   | "providerApply"
   | "home"
   | "search"

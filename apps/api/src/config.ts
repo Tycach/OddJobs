@@ -9,6 +9,7 @@ const EnvironmentSchema = z.object({
     .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
     .default("info"),
   WEB_ORIGIN: z.string().url().default("http://localhost:8443"),
+  WEB_ORIGINS: z.string().optional(),
   DATABASE_URL: z.string().url().optional(),
   DATABASE_POOL_MAX: z.coerce.number().int().min(1).max(50).default(5),
   SUPABASE_URL: z.string().url().optional(),
@@ -33,6 +34,7 @@ export type AppConfig = {
   port: number
   logLevel: "fatal" | "error" | "warn" | "info" | "debug" | "trace" | "silent"
   webOrigin: string
+  webOrigins?: string[]
   databaseUrl?: string
   databasePoolMax: number
   supabaseUrl?: string
@@ -74,6 +76,10 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     logLevel: parsed.data.LOG_LEVEL,
     databasePoolMax: parsed.data.DATABASE_POOL_MAX,
     webOrigin: parsed.data.WEB_ORIGIN,
+    webOrigins: (parsed.data.WEB_ORIGINS ?? "")
+      .split(",")
+      .map((origin) => origin.trim())
+      .filter(Boolean),
     ...(parsed.data.DATABASE_URL
       ? { databaseUrl: parsed.data.DATABASE_URL }
       : {}),

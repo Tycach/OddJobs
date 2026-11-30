@@ -28,6 +28,8 @@ type AuthExperienceProps = {
 
   initialIdentifier?: string
 
+  initialIntent?: SignupIntent
+
   adminInvitationSignup?: boolean
 
   adminInvitationRedirectUrl?: string
@@ -37,6 +39,10 @@ type AuthExperienceProps = {
   changeWorkspace: () => void
 
   goHome: () => void
+
+  createAccount: (role: "consumer" | "provider") => void
+
+  goToLogin: (role?: "consumer" | "provider") => void
 }
 
 function identify(
@@ -71,6 +77,8 @@ export default function AuthExperience({
 
   initialIdentifier = "",
 
+  initialIntent,
+
   adminInvitationSignup = false,
 
   adminInvitationRedirectUrl,
@@ -79,12 +87,14 @@ export default function AuthExperience({
 
   changeWorkspace,
   goHome,
+  createAccount,
+  goToLogin,
 }: AuthExperienceProps) {
   const auth = useAuth()
 
   const [stage, setStage] = useState<AuthStage>(initialStage)
 
-  const [intent, setIntent] = useState<SignupIntent>(initialRole === "provider" ? "supplier" : "customer")
+  const [intent, setIntent] = useState<SignupIntent>(initialIntent ?? (initialRole === "provider" ? "supplier" : "customer"))
 
   const [name, setName] = useState("")
 
@@ -120,7 +130,7 @@ export default function AuthExperience({
   const [logoFailed, setLogoFailed] = useState(false)
 
   const [showMobileWelcome, setShowMobileWelcome] = useState(
-    initialStage === "login" && initialRole !== "admin",
+    initialStage === "login" && initialRole !== null && initialRole !== "admin",
   )
 
   const setError = (message: string) => {
@@ -172,6 +182,11 @@ export default function AuthExperience({
     setError("")
 
     setNotice("")
+
+    if (initialStage === "signup" && !adminInvitationSignup) {
+      goToLogin(initialIntent === "supplier" ? "provider" : "consumer")
+      return
+    }
 
     setStage("login")
   }
@@ -497,7 +512,7 @@ export default function AuthExperience({
     setBusy(true)
 
     try {
-      const message = await auth.requestPasswordReset(contact.identifier, initialRole === "provider" ? "provider" : "consumer")
+      const message = await auth.requestPasswordReset(contact.identifier)
 
       if (message) setError(message)
       else
@@ -554,7 +569,7 @@ export default function AuthExperience({
     auth.setRememberMe(remember)
 
     try {
-      const message = await auth.signInWithOAuth(provider, initialRole === "provider" ? "provider" : "consumer")
+      const message = await auth.signInWithOAuth(provider)
 
       if (message) setError(message)
     } catch (caught) {
@@ -698,6 +713,7 @@ export default function AuthExperience({
         className={`auth-panel${showMobileWelcome ? " auth-panel-mobile-hidden" : ""}`}
       >
         {initialStage === "login" &&
+          initialRole !== null &&
           !showMobileWelcome &&
           (stage === "login" || stage === "signup") && (
             <button
@@ -729,7 +745,7 @@ export default function AuthExperience({
               ← OddJobs home
             </button>
           )}
-          {initialRole && (stage === "login" || stage === "signup") && (
+          {initialRole && initialStage !== "signup" && (stage === "login" || stage === "signup") && (
             <button
               type="button"
               className="auth-back"
@@ -849,8 +865,15 @@ export default function AuthExperience({
                   ? "Staff sign-in"
                   : initialRole === "provider"
                     ? "Find work sign in"
-                    : "Hire a worker sign in"}
+                    : initialRole === "consumer"
+                      ? "Hire a worker sign in"
+                      : "Sign in to OddJobs"}
               </h1>
+              {initialRole === null && (
+                <p className="auth-subtitle">
+                  Sign in to continue to your hirer, worker, or admin workspace.
+                </p>
+              )}
               {initialRole === "consumer" && (
                 <p className="auth-subtitle">
                   Post jobs, review worker bids, and manage work you hire out.
@@ -989,7 +1012,7 @@ export default function AuthExperience({
                 </button>
               </div></>}
               {adminInvitationSignup && initialRole === "admin" && <div className="auth-signup-links"><button type="button" className="auth-text-button" onClick={() => startSignup("customer")}>Create an admin account <span aria-hidden="true">→</span></button></div>}
-              {canRegister && !adminInvitationSignup && (
+              {canRegister && !adminInvitationSignup && initialRole !== null && (
                 <div className="auth-signup-links">
                   {initialRole === "consumer" && <p>
                     Don’t have an account?{" "}
@@ -1012,13 +1035,21 @@ export default function AuthExperience({
                 </div>
               )}
               {initialRole === null && (
-                <div className="auth-workspace-actions">
-                  <button type="button" className="auth-workspace-link" onClick={() => setStage("role")}>
-                    Choose a different workspace
+                <div className="auth-signup-links auth-account-types">
+                  <p>New to OddJobs? Create an account.</p>
+                  <button type="button" className="auth-supplier-button" onClick={() => createAccount("consumer")}>
+                    Create a hirer account <span aria-hidden="true">→</span>
                   </button>
-                  <button type="button" className="auth-workspace-link" onClick={() => chooseWorkspace("admin")}>
-                    Staff sign-in
+                  <button type="button" className="auth-supplier-button" onClick={() => createAccount("provider")}>
+                    Create a worker account <span aria-hidden="true">→</span>
                   </button>
+                  <p className="auth-inline-note">
+                    Staff use their provisioned account.{" "}
+                    <button type="button" className="auth-text-button" onClick={() => goToLogin("admin")}>
+                      Staff sign in
+                    </button>
+                    {" "}sets the destination to the admin workspace; access is checked after sign-in.
+                  </p>
                 </div>
               )}
               {initialRole !== "admin" && <button
@@ -1046,11 +1077,11 @@ export default function AuthExperience({
               </h1>
               <p className="auth-subtitle">
                 {adminInvitationSignup ? "Create your account with the email address on your invitation. Your assigned admin access activates after you verify your email and redeem the one-time link." : intent === "supplier"
-                  ? "Create a worker account to browse jobs and submit bids. Your separate service profile helps hirers review your skills; you can publish up to ten profiles while ID review is pending, and unlimited profiles after approval."
+                  ? "Create an account to offer your services. Next, add your skills and experience so hirers can learn about your work."
                   : "Create a hirer account to post jobs, compare worker bids, and choose who does the work."}
               </p>
               <p className="auth-inline-note">
-                {adminInvitationSignup ? "Creating this account alone does not grant admin access. The invitation is checked against your verified account email and can only be used once." : intent === "supplier" ? "Worker workspace access starts after registration. Submit your ID for review when you reach ten service profiles; approval removes the profile limit." : "Hirer accounts post jobs and review bids. To do paid work, create a separate worker account."}
+                {adminInvitationSignup ? "Creating this account alone does not grant admin access. The invitation is checked against your verified account email and can only be used once." : intent === "supplier" ? "You can use this account to hire workers too. After you apply, we’ll review your profile before you can start finding jobs. Identity verification is a separate step." : "Your OddJobs account can use any workspace assigned to it. You can apply to add worker access later."}
               </p>
               <form className="auth-form" onSubmit={handleSignup}>
                 <label className="auth-field">

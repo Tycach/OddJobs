@@ -22,6 +22,7 @@ import type {
   AdminMarketplaceJob,
   AdminMarketplaceJobFilters,
   MarketplaceNotification,
+  MarketplaceNotificationPage,
   ServiceListing,
   ServiceListingMessage,
   AdminServiceListingMessage,
@@ -1007,9 +1008,6 @@ export class PrismaDatabase
       "OddJobs member"
 
     const user = await this.client.$transaction(async (transaction) => {
-      const initialRoles = principal.accountIntent === "supplier"
-        ? [{ role: "PROVIDER" as const }]
-        : [{ role: "CONSUMER" as const }]
       const profile = await transaction.user.upsert({
         where: { id: principal.id },
 
@@ -1020,7 +1018,7 @@ export class PrismaDatabase
 
           status: "ACTIVE",
 
-          roleAssignments: { create: initialRoles },
+          roleAssignments: { create: [{ role: "CONSUMER" as const }] },
         },
 
         update: {},
@@ -1033,25 +1031,6 @@ export class PrismaDatabase
           roleAssignments: { select: { role: true } },
         },
       })
-
-      // Ensure supplier accounts always have a provider role and profile, including accounts
-      // bootstrapped before provider access was enabled at signup.
-      if (principal.accountIntent === "supplier") {
-        await transaction.providerProfile.upsert({
-          where: { userId: principal.id },
-          create: {
-            userId: principal.id,
-            publicName: displayName.slice(0, 120),
-            verificationStatus: "NOT_STARTED",
-          },
-          update: {},
-        })
-        await transaction.userRoleAssignment.upsert({
-          where: { userId_role: { userId: principal.id, role: "PROVIDER" } },
-          create: { userId: principal.id, role: "PROVIDER" },
-          update: {},
-        })
-      }
 
       return profile
     })
@@ -3070,8 +3049,8 @@ export class PrismaDatabase
     userId: string,
     limit: number,
     offset: number,
-  ): Promise<AdminPage<MarketplaceNotification>> {
-    const [rows, total] = await this.client.$transaction([
+  ): Promise<MarketplaceNotificationPage> {
+    const [rows, total, unreadCount] = await this.client.$transaction([
       this.client.marketplaceNotification.findMany({
         where: { userId },
         orderBy: [{ createdAt: "desc" }, { id: "desc" }],
@@ -3079,6 +3058,7 @@ export class PrismaDatabase
         take: limit,
       }),
       this.client.marketplaceNotification.count({ where: { userId } }),
+      this.client.marketplaceNotification.count({ where: { userId, readAt: null } }),
     ])
     return {
       items: rows.map((row) => ({
@@ -3093,6 +3073,7 @@ export class PrismaDatabase
       total,
       limit,
       offset,
+      unreadCount,
     }
   }
 
@@ -3484,7 +3465,7 @@ export class PrismaDatabase
     return this.client.$transaction(async (transaction) => {
       const ownedJob = await transaction.job.findFirst({
         where: { id: jobId, customerId: userId },
-        select: { id: true },
+        select: { id: true, title: true },
       })
       if (!ownedJob) return null
 
@@ -3584,8 +3565,8 @@ export class PrismaDatabase
             jobId,
             quoteId: quote.id,
             recipientUserId: quote.providerId,
-            title: "This job selected another quote",
-            body: "The customer selected another provider. This quote is no longer actionable.",
+            title: "Your bid wasn’t selected",
+            body: `The hirer chose another proposal for “${ownedJob.title}”. You can still review your bid under My bids → Not selected.`,
             payload: { reason: "Another quote was accepted." },
           })
         }

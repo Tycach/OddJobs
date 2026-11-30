@@ -191,9 +191,11 @@ For a first local development admin, create and confirm the account in Supabase
 Auth, then run `npm run admin:bootstrap -- admin@example.com` from `apps/api`.
 The one-time script bootstraps the OddJobs profile and grants the `ADMIN` role
 only after you confirm the Supabase project ref. It refuses to run unless
-`NODE_ENV=development`; verify the displayed Supabase project and database host
-are your dedicated development environment before continuing. Never use this
-script against shared or production data.
+`NODE_ENV=development` unless `--allow-production` is explicitly supplied.
+Production provisioning also requires typing `CREATE OWNER <email>` after the
+project ref confirmation. Verify the displayed Supabase project and database
+host before continuing. The target email must already exist and be confirmed in
+Supabase Auth; the script grants app access but does not create a password.
 
 The admin Overview, Monitoring, Users & roles, Verification queue, Reports &
 moderation, Audit log, Categories & fees, Ad approvals, and System config

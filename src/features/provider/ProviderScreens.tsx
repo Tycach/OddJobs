@@ -212,7 +212,7 @@ function ProviderBids({ go }: { go: (screen: Screen) => void }) {
   const [quotes, setQuotes] = useState<import("../../auth/AuthProvider").MarketplaceProviderQuote[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
-  const [view, setView] = useState<"active" | "all">("active")
+  const [view, setView] = useState<"active" | "notSelected" | "all">("active")
   const [search, setSearch] = useState("")
   const refresh = useCallback(async () => {
     setLoading(true)
@@ -235,7 +235,9 @@ function ProviderBids({ go }: { go: (screen: Screen) => void }) {
     go("jobDetail")
   }
   const activeQuotes = quotes.filter((quote) => quote.status === "submitted" || quote.status === "accepted")
-  const visibleQuotes = (view === "active" ? activeQuotes : quotes).filter((quote) => {
+  const notSelectedQuotes = quotes.filter((quote) => quote.status === "declined")
+  const quotesForView = view === "active" ? activeQuotes : view === "notSelected" ? notSelectedQuotes : quotes
+  const visibleQuotes = quotesForView.filter((quote) => {
     const term = search.trim().toLocaleLowerCase()
     return !term || [quote.jobReference, quote.jobTitle, quote.jobCategory, quote.jobLocationLabel, quote.message, quote.availability].some((field) => field.toLocaleLowerCase().includes(term))
   })
@@ -254,6 +256,7 @@ function ProviderBids({ go }: { go: (screen: Screen) => void }) {
           <label className="provider-proposal-search"><span>Search your bids</span><input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search by job, category, area, or proposal" /></label>
           <div className="filters" aria-label="Proposal filter">
             <button type="button" className={view === "active" ? "active" : ""} onClick={() => setView("active")}>Active ({activeQuotes.length})</button>
+            <button type="button" className={view === "notSelected" ? "active" : ""} onClick={() => setView("notSelected")}>Not selected ({notSelectedQuotes.length})</button>
             <button type="button" className={view === "all" ? "active" : ""} onClick={() => setView("all")}>All bids ({quotes.length})</button>
           </div>
         </div>
@@ -266,11 +269,11 @@ function ProviderBids({ go }: { go: (screen: Screen) => void }) {
             <td><strong>KES {(quote.amountMinor / 100).toLocaleString()}</strong></td>
             <td>{quote.availability}</td>
             <td className="provider-proposal-message">{quote.message}</td>
-            <td><Badge tone={statusTone(quote.status)}>{quote.status.replace(/_/g, " ")}</Badge></td>
+            <td><Badge tone={statusTone(quote.status)}>{quote.status === "declined" ? "Not selected" : quote.status.replace(/_/g, " ")}</Badge></td>
             <td>{new Date(quote.updatedAt).toLocaleDateString()}</td>
             <td><Button variant="secondary" onClick={() => openJob(quote.jobId)}>View job</Button></td>
           </tr>)}</tbody>
-        </table></div> : quotes.length ? <EmptyState title="No bids match this search" detail="Try a different job title, category, area, or proposal keyword." /> : <EmptyState title="No bids yet" detail="Bids you submit on customer jobs will appear here. Browse open jobs to find work." action={() => go("feed")} actionLabel="Browse jobs" />}
+        </table></div> : quotes.length ? <EmptyState title={view === "notSelected" ? "No unsuccessful bids yet" : "No bids match this search"} detail={view === "notSelected" ? "If a hirer selects another worker, you’ll find your bid here. The job will stay out of open opportunities." : "Try a different job title, category, area, or proposal keyword."} /> : <EmptyState title="No bids yet" detail="Bids you submit on customer jobs will appear here. Browse open jobs to find work." action={() => go("feed")} actionLabel="Browse jobs" />}
         <div className="card-actions"><span>{loading ? "Updating..." : `${visibleQuotes.length} ${visibleQuotes.length === 1 ? "bid" : "bids"} shown`}</span><Button variant="secondary" disabled={loading} onClick={() => void refresh()}>Refresh bids</Button></div>
       </section>
     </div>
@@ -554,8 +557,11 @@ function ProviderJobDetail({ go }: { go: (screen: Screen) => void }) {
         </p>
         {ownQuote && !editingQuote ? (
           <div className="form-card">
-            <Badge>{ownQuote.status}</Badge>
+            <Badge tone={ownQuote.status === "declined" ? "red" : ownQuote.status === "accepted" ? "green" : "amber"}>
+              {ownQuote.status === "declined" ? "Not selected" : ownQuote.status}
+            </Badge>
             <h2>Your proposal</h2>
+            {ownQuote.status === "declined" && <p>The hirer chose another proposal. This job is closed for new bids. You can find this bid in My bids under Not selected.</p>}
             <p>{ownQuote.message}</p>
             <p>
               KES {(ownQuote.amountMinor / 100).toLocaleString()} ·{" "}

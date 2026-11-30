@@ -260,6 +260,10 @@ export type MarketplaceNotification = {
   createdAt: string
 }
 
+export type MarketplaceNotificationPage = AdminPage<MarketplaceNotification> & {
+  unreadCount: number
+}
+
 export type MarketplaceJobInput = {
   title: string
   description: string
@@ -599,9 +603,9 @@ type AuthContextValue = {
     emailRedirectTo?: string,
   ) => Promise<{ error: string | null; needsVerification: boolean }>
 
-  signInWithOAuth: (provider: OAuthProvider, role?: "consumer" | "provider") => Promise<string | null>
+  signInWithOAuth: (provider: OAuthProvider) => Promise<string | null>
 
-  requestPasswordReset: (email: string, role?: "consumer" | "provider") => Promise<string | null>
+  requestPasswordReset: (email: string) => Promise<string | null>
 
   updatePassword: (password: string) => Promise<string | null>
 
@@ -761,7 +765,7 @@ type AuthContextValue = {
   removeSavedProvider: (providerId: string) => Promise<void>
   getPublicProviderReviews: (providerId: string) => Promise<ServiceListingReview[]>
 
-  getMarketplaceNotifications: (limit: number, offset: number) => Promise<AdminPage<MarketplaceNotification>>
+  getMarketplaceNotifications: (limit: number, offset: number) => Promise<MarketplaceNotificationPage>
 
   markMarketplaceNotificationRead: (notificationId: string) => Promise<void>
 
@@ -845,9 +849,17 @@ const supabaseApiKey =
   import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
   import.meta.env.VITE_SUPABASE_ANON_KEY
 
-const apiUrl = (import.meta.env.VITE_API_URL || "http://127.0.0.1:3000")
-
-  .replace(/\/$/, "")
+const configuredApiUrl = import.meta.env.VITE_API_URL || "http://127.0.0.1:3000"
+const configuredApiHost = new URL(configuredApiUrl).hostname.replace(/^\[|\]$/g, "")
+const browserHost = window.location.hostname.replace(/^\[|\]$/g, "")
+const isLoopbackHost = (host: string) => host === "localhost" || host === "127.0.0.1" || host === "::1"
+const apiUrl = (
+  import.meta.env.DEV &&
+  isLoopbackHost(configuredApiHost) &&
+  !isLoopbackHost(browserHost)
+    ? `${window.location.protocol}//${window.location.hostname}:3000`
+    : configuredApiUrl
+).replace(/\/$/, "")
 
 export async function checkApiReadiness(): Promise<boolean> {
   const controller = new AbortController()
@@ -1580,7 +1592,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ...(intent === "supplier" ? { account_intent: intent } : {}),
       },
 
-      emailRedirectTo: emailRedirectTo ?? `${window.location.origin}/${intent === "supplier" ? "provider" : "consumer"}/login`,
+      emailRedirectTo: emailRedirectTo ?? `${window.location.origin}/login?workspace=${intent === "supplier" ? "provider" : "consumer"}`,
     }
 
     const result =
@@ -1615,7 +1627,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }
 
-  const signInWithOAuth = async (provider: OAuthProvider, role: "consumer" | "provider" = "consumer") => {
+  const signInWithOAuth = async (provider: OAuthProvider) => {
     if (!supabase) {
       return "Account services are temporarily unavailable. Please try again later."
     }
@@ -1623,7 +1635,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { error } = await supabase.auth.signInWithOAuth({
       provider,
 
-      options: { redirectTo: `${window.location.origin}/${role}/login` },
+      options: { redirectTo: `${window.location.origin}/login${window.location.search}` },
     })
 
     return error
@@ -1635,13 +1647,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       : null
   }
 
-  const requestPasswordReset = async (email: string, role: "consumer" | "provider" = "consumer") => {
+  const requestPasswordReset = async (email: string) => {
     if (!supabase) {
       return "Account services are temporarily unavailable. Please try again later."
     }
 
     const { error } = await supabase.auth.resetPasswordForEmail(email, {
-      redirectTo: `${window.location.origin}/${role}/login`,
+      redirectTo: `${window.location.origin}/login${window.location.search}`,
     })
 
     return error
@@ -2339,7 +2351,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const getMarketplaceNotifications = useCallback(
     (limit = 50, offset = 0) =>
-      marketplaceRequest<AdminPage<MarketplaceNotification>>(
+      marketplaceRequest<MarketplaceNotificationPage>(
         `/v1/notifications?limit=${limit}&offset=${offset}`,
       ),
     [],

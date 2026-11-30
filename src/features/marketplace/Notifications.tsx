@@ -49,6 +49,7 @@ export default function Notifications({ onOpenJob, role = "consumer" }: { onOpen
   const markAllRead = async () => {
     const unread = items.filter((item) => !item.readAt)
     await Promise.all(unread.map((item) => markRead(item)))
+    window.dispatchEvent(new Event("oddjobs:notifications-changed"))
   }
 
   useEffect(() => {
@@ -97,7 +98,7 @@ export default function Notifications({ onOpenJob, role = "consumer" }: { onOpen
         <small>{new Date(selected.createdAt).toLocaleString()}</small>
         <div className="card-actions">
           {selected.jobId && <Button onClick={() => { setSelected(null); onOpenJob(selected.jobId!, selected.type) }}>Open job</Button>}
-          {!selected.readAt && <Button variant="secondary" disabled={busyId === selected.id} onClick={() => void markRead(selected)}>{busyId === selected.id ? "Saving…" : "Mark read"}</Button>}
+          {!selected.readAt && <Button variant="secondary" disabled={busyId === selected.id} onClick={() => void markRead(selected).then(() => window.dispatchEvent(new Event("oddjobs:notifications-changed")))}>{busyId === selected.id ? "Saving…" : "Mark read"}</Button>}
           <Button variant="ghost" onClick={() => setSelected(null)}>Close</Button>
         </div>
       </section>

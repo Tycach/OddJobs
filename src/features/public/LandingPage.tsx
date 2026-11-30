@@ -1,5 +1,4 @@
 import { useEffect, useState } from "react"
-import type { Role } from "../../demo/model"
 import { SponsoredAd } from "../../shared/components/WorkspaceUi"
 import "./landing.css"
 
@@ -22,7 +21,13 @@ function Mark({ name, size = 20 }: { name: string; size?: number }) {
 
 const categories = ["Cleaning", "Plumbing", "Electrical", "Care", "Grooming", "Tutoring", "Moving", "Repairs"]
 
-export default function LandingPage({ onSignIn, onLogin }: { onSignIn: () => void; onLogin: (role: Role) => void }) {
+type AudienceRole = "consumer" | "provider"
+
+export default function LandingPage({ onSignIn, onCreateAccount, onContinueAs }: {
+  onSignIn: () => void
+  onCreateAccount: (role: AudienceRole) => void
+  onContinueAs: (role: AudienceRole, nextPath: string) => void
+}) {
   const [menuOpen, setMenuOpen] = useState(false)
   useEffect(() => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
@@ -41,7 +46,11 @@ export default function LandingPage({ onSignIn, onLogin }: { onSignIn: () => voi
     return () => observer.disconnect()
   }, [])
   const closeMenu = () => setMenuOpen(false)
-  const goTo = (role: Role) => { closeMenu(); onLogin(role) }
+  const createAccount = (role: AudienceRole) => { closeMenu(); onCreateAccount(role) }
+  const getStarted = () => {
+    closeMenu()
+    document.getElementById("for-hirers")?.scrollIntoView({ behavior: "smooth", block: "center" })
+  }
 
   return <div className="landing-page">
     <a className="landing-skip" href="#landing-main">Skip to content</a>
@@ -55,7 +64,7 @@ export default function LandingPage({ onSignIn, onLogin }: { onSignIn: () => voi
           <a href="#for-workers" onClick={closeMenu}>For workers</a>
           <a href="#questions" onClick={closeMenu}>FAQs</a>
           <button type="button" className="landing-signin" onClick={() => { closeMenu(); onSignIn() }}>Sign in</button>
-          <button type="button" className="landing-button landing-button-small" onClick={() => goTo("consumer")}>Get started <Mark name="arrow" size={17} /></button>
+          <button type="button" className="landing-button landing-button-small" onClick={getStarted}>Get started <Mark name="arrow" size={17} /></button>
         </nav>
       </div>
     </header>
@@ -68,8 +77,8 @@ export default function LandingPage({ onSignIn, onLogin }: { onSignIn: () => voi
             <h1>Find a hand.<br /><em>Get it done.</em></h1>
             <p className="landing-hero-lede">OddJobs brings people who need work done together with workers ready to do it—right in one place.</p>
             <div className="landing-hero-actions">
-              <button type="button" className="landing-button" onClick={() => goTo("consumer")}>I need a job done <Mark name="arrow" /></button>
-              <button type="button" className="landing-button landing-button-outline" onClick={() => goTo("provider")}>I’m looking for work <Mark name="arrow" /></button>
+              <button type="button" className="landing-button" onClick={() => createAccount("consumer")}>Create a hirer account <Mark name="arrow" /></button>
+              <button type="button" className="landing-button landing-button-outline" onClick={() => createAccount("provider")}>Create a worker account <Mark name="arrow" /></button>
             </div>
             <div className="landing-hero-points"><span><Mark name="check" size={17} /> Post a job or bid on one</span><span><Mark name="check" size={17} /> Keep the conversation job-linked</span></div>
           </div>
@@ -107,13 +116,13 @@ export default function LandingPage({ onSignIn, onLogin }: { onSignIn: () => voi
               <div className="landing-audience-top"><span className="landing-audience-icon"><Mark name="briefcase" size={24} /></span><span className="landing-audience-label">For hirers</span></div>
               <h3>Get the help you need.</h3><p>Post the work once, hear from interested workers, and choose who you want to hire.</p>
               <ul><li><Mark name="check" /> Describe the job and share the area</li><li><Mark name="check" /> Review bids and worker profiles</li><li><Mark name="check" /> Keep job messages and payment records together</li></ul>
-              <button type="button" className="landing-text-link" onClick={() => goTo("consumer")}>Post your first job <Mark name="arrow" /></button>
+              <button type="button" className="landing-text-link" onClick={() => createAccount("consumer")}>Create a hirer account <Mark name="arrow" /></button>
             </article>
             <article className="landing-audience-card landing-worker-card" id="for-workers">
               <div className="landing-audience-top"><span className="landing-audience-icon"><Mark name="search" size={24} /></span><span className="landing-audience-label">For workers</span></div>
               <h3>Find work that fits.</h3><p>Build your profile, discover jobs, and send a proposal with your price and availability.</p>
               <ul><li><Mark name="check" /> Set up your profile and service area</li><li><Mark name="check" /> Browse jobs and submit proposals</li><li><Mark name="check" /> Track accepted work and confirmed earnings</li></ul>
-              <button type="button" className="landing-text-link" onClick={() => goTo("provider")}>Explore worker workspace <Mark name="arrow" /></button>
+              <button type="button" className="landing-text-link" onClick={() => createAccount("provider")}>Create a worker account <Mark name="arrow" /></button>
             </article>
           </div>
         </div>
@@ -121,7 +130,7 @@ export default function LandingPage({ onSignIn, onLogin }: { onSignIn: () => voi
 
       <section className="landing-location-section">
         <div className="landing-container landing-location-card">
-          <div className="landing-location-copy"><span className="landing-eyebrow">Work in your area</span><h2>Make nearby opportunities easier to find.</h2><p>Workers can set a service area and share an approximate location to sort nearby jobs. Hirers can describe a neighborhood so workers can judge whether a job is a good fit.</p><button type="button" className="landing-button landing-button-light" onClick={() => goTo("provider")}>Browse jobs <Mark name="arrow" /></button></div>
+          <div className="landing-location-copy"><span className="landing-eyebrow">Work in your area</span><h2>Make nearby opportunities easier to find.</h2><p>Workers can set a service area and share an approximate location to sort nearby jobs. Hirers can describe a neighborhood so workers can judge whether a job is a good fit.</p><button type="button" className="landing-button landing-button-light" onClick={() => { closeMenu(); onContinueAs("provider", "/provider/feed") }}>Browse jobs <Mark name="arrow" /></button></div>
           <div className="landing-map-art" aria-hidden="true"><div className="landing-map-ring landing-map-ring-a"/><div className="landing-map-ring landing-map-ring-b"/><div className="landing-map-ring landing-map-ring-c"/><span className="landing-map-pin landing-map-pin-a"><Mark name="pin" size={17}/></span><span className="landing-map-pin landing-map-pin-b"><Mark name="pin" size={17}/></span><span className="landing-map-pin landing-map-pin-c"><Mark name="pin" size={17}/></span><span className="landing-map-center"><i/><b>Your area</b></span><span className="landing-map-caption">Approximate location</span></div>
         </div>
       </section>
@@ -137,7 +146,7 @@ export default function LandingPage({ onSignIn, onLogin }: { onSignIn: () => voi
 
       <section className="landing-section landing-faq" id="questions">
         <div className="landing-container landing-faq-grid">
-          <div className="landing-section-heading landing-section-heading-left"><span className="landing-eyebrow">A few helpful answers</span><h2>Questions before you begin?</h2><p>Here’s what to expect when you use OddJobs.</p><button type="button" className="landing-text-link" onClick={onSignIn}>Choose a workspace <Mark name="arrow" /></button></div>
+          <div className="landing-section-heading landing-section-heading-left"><span className="landing-eyebrow">A few helpful answers</span><h2>Questions before you begin?</h2><p>Here’s what to expect when you use OddJobs.</p><button type="button" className="landing-text-link" onClick={onSignIn}>Sign in <Mark name="arrow" /></button></div>
           <div className="landing-faq-list">
             <details><summary>How do I hire someone?</summary><p>Create a hirer account, post a job with the work details, then review proposals and choose a worker.</p></details>
             <details><summary>How do workers find jobs?</summary><p>Workers create a profile, choose a service area, browse available jobs, and submit proposals for work they want to do.</p></details>
@@ -147,7 +156,7 @@ export default function LandingPage({ onSignIn, onLogin }: { onSignIn: () => voi
         </div>
       </section>
 
-      <section className="landing-final-cta"><div className="landing-container landing-final-cta-inner"><div><span className="landing-eyebrow">Let’s get to work</span><h2>Make your next job easier.</h2><p>Join OddJobs as a hirer or a worker and take the next step.</p></div><div className="landing-final-actions"><button type="button" className="landing-button landing-button-light" onClick={() => goTo("consumer")}>I’m hiring <Mark name="arrow" /></button><button type="button" className="landing-button landing-button-dark" onClick={() => goTo("provider")}>I’m looking for work <Mark name="arrow" /></button></div></div></section>
+      <section className="landing-final-cta"><div className="landing-container landing-final-cta-inner"><div><span className="landing-eyebrow">Let’s get to work</span><h2>Make your next job easier.</h2><p>Join OddJobs as a hirer or a worker and take the next step.</p></div><div className="landing-final-actions"><button type="button" className="landing-button landing-button-light" onClick={() => createAccount("consumer")}>Create a hirer account <Mark name="arrow" /></button><button type="button" className="landing-button landing-button-dark" onClick={() => createAccount("provider")}>Create a worker account <Mark name="arrow" /></button></div></div></section>
     </main>
 
     <footer className="landing-footer"><div className="landing-container"><div className="landing-footer-main"><a className="landing-logo" href="/" aria-label="OddJobs home"><img src="/oddjobs-logo.png" alt="OddJobs.com" /></a><p>Connecting people who need work done with workers ready to do it.</p><button type="button" className="landing-footer-signin" onClick={onSignIn}>Sign in to your workspace <Mark name="arrow" size={17} /></button></div><div className="landing-footer-bottom"><span>© {new Date().getFullYear()} OddJobs.com</span><span>Find. Hire. Get it done.</span><a href="#landing-main">Back to top ↑</a></div></div></footer>

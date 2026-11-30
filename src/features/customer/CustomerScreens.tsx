@@ -1390,7 +1390,7 @@ function CustomerDispute({ listingId, onBack }: { listingId: string | null; onBa
     </section>}
   </div>
 }
-function Settings({ go }: { go: (s: Screen) => void }) {
+function Settings({ go, profileView = false }: { go: (s: Screen) => void; profileView?: boolean }) {
   const auth = useAuth()
   const isAdmin = auth.profile?.roles.includes("admin") ?? false
   const hasProviderRole = auth.profile?.roles.includes("provider") ?? false
@@ -1491,8 +1491,8 @@ function Settings({ go }: { go: (s: Screen) => void }) {
   return (
     <div className="content narrow">
       <PageHeader
-        title={isAdmin? "Admin account" : "Settings"}
-        description={isAdmin? "Manage your admin profile and sign-in security." : hasProviderRole? "Manage your account and the profile hirers see with your bids." : "Manage your account and identity details."}
+        title={isAdmin ? "Admin account" : profileView && hasProviderRole ? "Worker profile" : "Settings"}
+        description={isAdmin ? "Manage your admin profile and sign-in security." : hasProviderRole ? "Manage your account and the profile hirers see with your bids." : "Manage your account and identity details."}
       />
       {hasProviderRole && <section className="card setting-card account-settings-card">
         <h2>My profile</h2>
@@ -1560,12 +1560,13 @@ export type CustomerScreenKey =
   | "map"
   | "workFeed"
 
-export default function CustomerScreens({ screen, go, onOpenProvider, disputeListingId = null, onOpenDispute = () => {} }: {
+export default function CustomerScreens({ screen, go, onOpenProvider, disputeListingId = null, onOpenDispute = () => {}, profileView = false }: {
   screen: CustomerScreenKey
   go: (screen: Screen) => void
   onOpenProvider: (providerId: string) => void
   disputeListingId?: string | null
   onOpenDispute?: (listingId: string) => void
+  profileView?: boolean
 }) {
   switch (screen) {
     case "payments": return <HirerPayments />
@@ -1582,7 +1583,7 @@ export default function CustomerScreens({ screen, go, onOpenProvider, disputeLis
     case "dispute": return <CustomerDispute listingId={disputeListingId} onBack={() => go("history")} />
     case "history": return <History go={go} />
     case "saved": return <SavedProviders go={go} onOpenProvider={onOpenProvider} />
-    case "settings": return <Settings go={go} />
+    case "settings": return <Settings go={go} profileView={profileView} />
     case "map": return <MapView go={go} />
     case "workFeed": return <WorkFeed onOpenProvider={onOpenProvider} go={go} />
     default: return null
