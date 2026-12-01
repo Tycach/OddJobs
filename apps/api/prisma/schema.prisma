@@ -648,7 +648,7 @@ model AdminAlertEvent {
 
 model Job {
   id            String    @id @default(uuid()) @db.Uuid
-  publicReference String  @unique(map: "jobs_job_reference_key") @default(dbgenerated("('OJ-'::text || upper(substr(replace(gen_random_uuid()::text, '-'::text, ''::text), 1, 20)))")) @map("job_reference") @db.VarChar(23)
+  publicReference String  @unique(map: "jobs_job_reference_key") @default(dbgenerated("generate_unique_job_reference()")) @map("job_reference") @db.VarChar(23)
   customerId    String    @map("customer_id") @db.Uuid
   title         String    @db.VarChar(160)
   description   String    @db.VarChar(5000)
@@ -713,7 +713,7 @@ model Quote {
 
 model JobPayment {
   id                    String            @id @default(uuid()) @db.Uuid
-  paymentReference      String            @unique(map: "job_payments_payment_reference_key") @default(dbgenerated("('PAY-'::text || lpad(nextval('job_payment_reference_seq'::regclass)::text, 9, '0'::text))")) @map("payment_reference") @db.VarChar(13)
+  paymentReference      String            @unique(map: "job_payments_payment_reference_key") @default(dbgenerated("generate_unique_job_payment_reference()")) @map("payment_reference") @db.VarChar(13)
   jobId                 String            @unique @map("job_id") @db.Uuid
   quoteId               String            @unique @map("quote_id") @db.Uuid
   customerId            String            @map("customer_id") @db.Uuid

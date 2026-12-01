@@ -1447,7 +1447,7 @@ function CustomerDispute({ listingId, onBack }: { listingId: string | null; onBa
     {(error || marketplaceJobsError) && <p className="form-error" role="alert">{error || marketplaceJobsError}</p>}
     {report? <section className="card"><Badge tone="green">Received</Badge><h2>Your report is in the support queue</h2><p>Job ID: {selected?.jobReference ?? "Unavailable"}</p><p>Report reference: {report.id}</p><p>Status: {report.status.replace(/_/g, " ")}</p><Button onClick={onBack}>Back to job history</Button></section> : <section className="form-card">
       {loading || marketplaceJobsLoading? <p role="status">Loading your jobs…</p> : <>
-        <label>Search jobs by ID or title<input value={jobSearch} onChange={(event) => setJobSearch(event.target.value)} placeholder="For example, OJ-0000000042" /></label>
+        <label>Search jobs by ID or title<input value={jobSearch} onChange={(event) => setJobSearch(event.target.value)} placeholder="For example, OJ-482731" /></label>
         <label>Job<select value={selectedId} onChange={(event) => setSelectedId(event.target.value)}><option value="">Choose a job</option>{filteredJobs.map((item) => <option key={item.id} value={item.id}>{item.jobReference} · {item.title} · {item.status.replace(/_/g, " ")}</option>)}</select></label>
       </>}
       <label>Issue<select value={reason} onChange={(event) => setReason(event.target.value as typeof reason)}><option value="other">Work quality, missed visit, or other issue</option><option value="unsafe">Safety concern</option><option value="harassment">Harassment</option><option value="fraud">Fraud</option><option value="off_platform_payment">Asked to pay outside OddJobs</option></select></label>

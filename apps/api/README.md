@@ -104,6 +104,15 @@ only the customer who owns a job and the authorized provider can advance its
 state. Accepting a quote creates a payment agreement in the ledger; it does
 not charge a user, move funds, or create escrow.
 
+New jobs receive a six-digit random reference (`OJ-` plus six digits), and new
+payments receive a six-digit random reference (`PAY-` plus six digits).
+Generation is serialized and checks existing values before allocation; unique
+database constraints provide a final collision guard. Each reference type has
+a finite one-million-value space; allocation fails explicitly if repeated
+collisions prevent finding an unused value. Existing references and internal
+UUID keys are unchanged; apply the reference-default migration before expecting
+new values. Public references are identifiers, not access credentials.
+
 The `20261109180000_marketplace_realtime_policies` migration adds the quote
 availability field, enables row-level read policies for authenticated
 marketplace participants, and adds jobs and quotes to the Supabase Realtime

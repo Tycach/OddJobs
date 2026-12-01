@@ -486,7 +486,7 @@ function Moderation() {
       {error && <p className="form-error" role="alert">{error}</p>}
       <div className="moderation-filters"><label>
         Search reports by Job ID
-        <input value={jobSearch} onChange={(event) => { setJobSearch(event.target.value); setOffset(0) }} placeholder="For example, OJ-0000000042" />
+        <input value={jobSearch} onChange={(event) => { setJobSearch(event.target.value); setOffset(0) }} placeholder="For example, OJ-482731" />
       </label>
       <label>
         Report status

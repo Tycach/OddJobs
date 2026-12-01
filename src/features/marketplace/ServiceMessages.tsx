@@ -170,7 +170,7 @@ export function ServiceMessages({ role }: { role: MessageRole }) {
     {error && <p className="form-error" role="alert">{error}</p>}
     <section className="card marketplace-message-inbox">
       <div className="section-heading"><div><h2>All job conversations</h2><p>Marketplace jobs and existing bookings, in one inbox.</p></div><Badge>{inboxRows.length}</Badge></div>
-      <label className="provider-proposal-search"><span>Search by Job ID, title, or worker</span><input value={jobSearch} onChange={(event) => setJobSearch(event.target.value)} placeholder="For example, OJ-0000000042" /></label>
+      <label className="provider-proposal-search"><span>Search by Job ID, title, or worker</span><input value={jobSearch} onChange={(event) => setJobSearch(event.target.value)} placeholder="For example, OJ-482731" /></label>
       {loading || marketplaceLoading ? <p role="status">Loading conversations…</p> : inboxRows.length === 0 ? <EmptyState title="No conversations yet" detail={role === "consumer" ? "Messages from workers and booked service providers will appear here." : "Message a job poster or open a booking to start a conversation."} /> : visibleInboxRows.length === 0 ? <EmptyState title="No matching conversations" detail="Try a different Job ID, job title, or worker name." /> : <div className="table-wrap"><table>
         <thead><tr><th>No.</th><th>Job</th><th>{role === "consumer" ? "Worker" : "Customer"}</th><th>Latest message</th><th>Updated</th><th>Status</th><th></th></tr></thead>
         <tbody>{visibleInboxRows.map((item, index) => <tr key={`${item.kind}-${item.id}`}>
@@ -225,7 +225,7 @@ export function AdminMessages() {
     <AdminSupportInbox />
     {error && <p className="form-error" role="alert">{error}</p>}
     <section className="card admin-message-inbox">
-      <label className="provider-proposal-search"><span>Search messages by Job ID</span><input value={search} onChange={(event) => { setOffset(0); setSearch(event.target.value) }} placeholder="For example, OJ-0000000042" /></label>
+      <label className="provider-proposal-search"><span>Search messages by Job ID</span><input value={search} onChange={(event) => { setOffset(0); setSearch(event.target.value) }} placeholder="For example, OJ-482731" /></label>
       {loading ? <p role="status">Loading messages…</p> : items.length === 0 ? <EmptyState title="No messages found" detail="Messages will appear here when customers and providers contact each other about claimed jobs." /> : <div className="table-wrap"><table><thead><tr><th>Job</th><th>Participants</th><th>Message</th><th>Sent</th></tr></thead><tbody>{items.map((item, index) => <tr key={item.id}><td>{offset + index + 1}. {item.listingTitle}<br /><small>Job ID {item.jobReference}</small></td><td>{item.customerName} ↔ {item.providerName}<br /><small>Sent by {item.senderName}</small></td><td className="admin-message-body">{item.body}</td><td>{new Date(item.createdAt).toLocaleString()}</td></tr>)}</tbody></table></div>}
       <div className="card-actions"><span>{total ? `Page ${page} · ${total} messages` : "0 messages"}</span><Button variant="secondary" disabled={loading || offset === 0} onClick={() => setOffset((value) => Math.max(0, value - limit))}>Previous</Button><Button variant="secondary" disabled={loading || offset + limit >= total} onClick={() => setOffset((value) => value + limit)}>Next</Button></div>
     </section>
