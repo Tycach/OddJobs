@@ -44,6 +44,7 @@ export type ProviderApplication = ProviderApplicationInput & {
 export type ProviderVerificationSummary = {
   status: string
   documentType: string | null
+  reviewReason?: string | null
 }
 
 export type CustomerVerificationSummary = {

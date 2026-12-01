@@ -40,7 +40,7 @@ export const roleScreens: Record<Role, readonly Screen[]> = {
     "adminInviteAccept",
   ],
   provider: [
-    "login", "providerHome", "providerVerification", "profile", "feed", "jobDetail", "providerBids",
+    "login", "providerHome", "profile", "feed", "jobDetail", "providerBids",
     "management", "wallet", "reputation",
     "notifications", "chat", "settings", "adminInviteAccept",
   ],
@@ -72,7 +72,6 @@ export const navigation: Record<Role, { label: string; icon: string; screen: Scr
     { label: "Find jobs", icon: "search", screen: "feed" },
     { label: "Dashboard", icon: "grid", screen: "providerHome" },
     { label: "My profile", icon: "users", screen: "profile" },
-    { label: "ID verification", icon: "shield", screen: "providerVerification" },
     { label: "My proposals", icon: "briefcase", screen: "providerBids" },
     { label: "My work", icon: "briefcase", screen: "management" },
     { label: "Wallet", icon: "wallet", screen: "wallet" },
@@ -124,7 +123,12 @@ export function getWorkspaceRoute(pathname: string): WorkspaceRoute {
     if (pathname === "/login") return { role: "consumer", screen: "login" }
     return { role: "consumer", screen: "welcome" }
   }
-  if (screenSegment === "workspace") return { role, screen: "workspace" }
+  // Legacy workspace URLs used to show a separate role picker. Keep the URL
+  // compatible, but route it to the shared sign-in page instead.
+  if (screenSegment === "workspace") return { role, screen: "login" }
+  // Keep bookmarks and older notification links working after verification
+  // moves into the worker's Settings page.
+  if (role === "provider" && screenSegment === "providerVerification") return { role, screen: "settings" }
   const screen = roleScreens[role].find((candidate) => candidate === screenSegment)
   return { role, screen: screen ?? roleHomes[role] }
 }
@@ -194,7 +198,9 @@ export function getAuthenticatedRoute(
       return { role: onlyRole, screen: roleHomes[onlyRole] }
     }
     const defaultRole = authenticatedRoles[0] ?? "consumer"
-    return { role: defaultRole, screen: "workspace" }
+    // A shared sign-in page should route multi-role accounts to their primary
+    // workspace rather than showing a second workspace picker.
+    return { role: defaultRole, screen: roleHomes[defaultRole] }
   }
 
   if (requested.screen === "signupHirer") {

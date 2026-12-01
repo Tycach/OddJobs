@@ -351,26 +351,29 @@ function ProviderOnboarding() {
   )
 }
 
-function ProviderVerification() {
+export function ProviderVerificationSettings({ embedded = false }: { embedded?: boolean }) {
   const auth = useAuth()
   const [evidence, setEvidence] = useState("")
   const [documentType, setDocumentType] = useState<"national_id" | "passport">("national_id")
   const [document, setDocument] = useState<File | null>(null)
   const [region, setRegion] = useState("")
   const [busy, setBusy] = useState(false)
-  const [submitted, setSubmitted] = useState(false)
+  const [loadingStatus, setLoadingStatus] = useState(true)
   const [verificationStatus, setVerificationStatus] = useState("not_started")
+  const [reviewReason, setReviewReason] = useState<string | null>(null)
   const [identityDisclosureAccepted, setIdentityDisclosureAccepted] = useState(false)
   const [error, setError] = useState("")
   useEffect(() => {
     void auth.getProviderVerification().then((verification) => {
       setVerificationStatus(verification.status)
-      setSubmitted(verification.status === "in_review")
+      setReviewReason(verification.reviewReason ?? null)
       if (verification.documentType === "national_id" || verification.documentType === "passport") {
         setDocumentType(verification.documentType)
       }
     }).catch((caught: unknown) => {
       setError(caught instanceof Error ? caught.message : "Could not load your verification status.")
+    }).finally(() => {
+      setLoadingStatus(false)
     })
   }, [auth.getProviderVerification])
   const submit = async () => {
@@ -395,7 +398,7 @@ function ProviderVerification() {
         identityDisclosureAccepted,
       })
       setVerificationStatus(result.status)
-      setSubmitted(result.status === "in_review")
+      setReviewReason(result.reviewReason ?? null)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not submit your ID for review.")
     } finally {
@@ -403,25 +406,31 @@ function ProviderVerification() {
     }
   }
   return (
-    <div className="content narrow">
-      <PageHeader title="Worker ID verification" description="Submit your national ID and work experience evidence for administrator review." />
-      <DemoNotice>Your ID is private and reviewed only by authorized OddJobs administrators.</DemoNotice>
-      <section className="form-card">
-        <div className="safe-note"><Icon name="shield" /><span>Status: <strong>{verificationStatus.replace(/_/g, " ")}</strong></span></div>
-        <label>Identity document type
-          <select value={documentType} onChange={(event) => setDocumentType(event.target.value as "national_id" | "passport")}>
-            <option value="national_id">National ID</option><option value="passport">Passport</option>
-          </select>
-        </label>
-        <label className="upload"><Icon name="plus" /><span>{document?.name || "Choose ID image or PDF (up to 8 MB)"}
-          <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setDocument(event.target.files?.[0] ?? null)} />
-        </span></label>
-        <label>Skills evidence<textarea value={evidence} onChange={(event) => setEvidence(event.target.value)} rows={3} maxLength={2000} placeholder="Describe training, licences, or relevant experience." /></label>
-        <label>Work area<input value={region} onChange={(event) => setRegion(event.target.value)} placeholder="e.g. Nairobi" /></label>
-        <label className="checkbox-row"><input type="checkbox" checked={identityDisclosureAccepted} onChange={(event) => setIdentityDisclosureAccepted(event.target.checked)} /><span>I understand authorized OddJobs administrators will review my ID to verify my worker account. The document is private; its retention period will be published before production.</span></label>
-        {error && <p className="form-error" role="alert">{error}</p>}
-        {verificationStatus === "verified" ? <p role="status">Your identity is already approved. No new application was created.</p> : submitted ? <p role="status">Your identity documents were submitted to the live review queue.</p> : <Button disabled={busy} onClick={() => void submit()}>{busy ? "Uploading securely..." : "Submit for identity review"}</Button>}
-      </section>
+    <div className={embedded ? "provider-verification-settings" : "content narrow provider-verification-settings"}>
+      {embedded ? <><h2>Identity verification</h2><p className="caption">Your ID is private and reviewed only by authorized OddJobs administrators.</p></> : <PageHeader title="Identity verification" description="Submit your national ID and work experience evidence for administrator review." />}
+      {loadingStatus ? <section className="form-card" role="status">Loading your verification status…</section> : (
+        <section className={embedded ? "provider-verification-status-card" : "form-card"}>
+          <div className={`safe-note ${verificationStatus === "verified" ? "verification-approved" : ""}`}><Icon name="shield" /><span>Status: <strong>{verificationStatus.replace(/_/g, " ")}</strong></span></div>
+          {verificationStatus === "in_review" && <p className="caption" role="status">Your documents are being reviewed. If anything needs to be corrected, we’ll let you know after the review.</p>}
+          {verificationStatus === "verified" && <p className="form-success" role="status">Your identity is approved. No further documents are needed.</p>}
+          {verificationStatus === "rejected" && <div className="verification-rejection" role="alert"><strong>Changes needed</strong><p>{reviewReason || "Please upload a clear, valid identity document and submit it again."}</p></div>}
+          {verificationStatus !== "verified" && verificationStatus !== "in_review" && <>
+            <label>Identity document type
+              <select value={documentType} onChange={(event) => setDocumentType(event.target.value as "national_id" | "passport")}>
+                <option value="national_id">National ID</option><option value="passport">Passport</option>
+              </select>
+            </label>
+            <label className="upload"><Icon name="plus" /><span>{document?.name || "Choose ID image or PDF (up to 8 MB)"}
+              <input type="file" accept="image/jpeg,image/png,image/webp,application/pdf" onChange={(event) => setDocument(event.target.files?.[0] ?? null)} />
+            </span></label>
+            <label>Skills evidence<textarea value={evidence} onChange={(event) => setEvidence(event.target.value)} rows={3} maxLength={2000} placeholder="Describe training, licences, or relevant experience." /></label>
+            <label>Work area<input value={region} onChange={(event) => setRegion(event.target.value)} placeholder="e.g. Nairobi" /></label>
+            <label className="checkbox-row"><input type="checkbox" checked={identityDisclosureAccepted} onChange={(event) => setIdentityDisclosureAccepted(event.target.checked)} /><span>I understand authorized OddJobs administrators will review my ID to verify my worker account. The document is private; its retention period will be published before production.</span></label>
+            {error && <p className="form-error" role="alert">{error}</p>}
+            <Button disabled={busy || loadingStatus} onClick={() => void submit()}>{busy ? "Uploading securely..." : verificationStatus === "rejected" ? "Resubmit for review" : "Submit for identity review"}</Button>
+          </>}
+        </section>
+      )}
     </div>
   )
 }
@@ -862,7 +871,7 @@ function ListingCreate({ go }: { go: (screen: Screen) => void }) {
     <div className="content narrow">
       <PageHeader title="Publish a service profile" description="Show customers your services. Customers hire through job posts and reviewed provider proposals." />
       <p className="demo-notice" role="status">{limitLoading ? "Checking your provider listing allowance…" : verificationStatus === "verified" ? "ID approved: you can publish unlimited service listings." : `${verificationStatus === "in_review" ? "ID review pending" : "ID verification not submitted"}: ${listingCount ?? 0} of 10 listings used. Approval unlocks unlimited listings.`}</p>
-      {!limitLoading && verificationStatus !== "verified" && listingCount !== null && listingCount >= listingLimit && <div className="card-actions">{verificationStatus === "in_review" ? <p role="status">Your identity review is pending. Approval will unlock unlimited listings.</p> : <Button onClick={() => go("providerVerification")}>Submit identity verification</Button>}</div>}
+      {!limitLoading && verificationStatus !== "verified" && listingCount !== null && listingCount >= listingLimit && <div className="card-actions">{verificationStatus === "in_review" ? <p role="status">Your identity review is pending. Approval will unlock unlimited listings.</p> : <Button onClick={() => go("settings")}>{verificationStatus === "rejected" ? "Review and resubmit ID" : "Submit identity verification"}</Button>}</div>}
       <section className="form-card listing-create-form">
         <label>Title<input value={form.title} onChange={(event) => setForm({ ...form, title: event.target.value })} /></label>
         <label>Category<select value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })}>{["Cleaning", "Plumbing", "Electrical", "Care", "Grooming", "Tutoring", "Moving", "Repairs"].map((item) => <option key={item}>{item}</option>)}</select></label>
@@ -1222,7 +1231,6 @@ export type ProviderScreenKey =
   | "listingCreate"
   | "feed"
   | "onboarding"
-  | "providerVerification"
   | "jobDetail"
   | "management"
   | "wallet"
@@ -1238,7 +1246,6 @@ export default function ProviderScreens({ screen, go }: { screen: ProviderScreen
     case "chat": return <ServiceMessages role="provider" />
     case "feed": return <JobFeed go={go} />
     case "onboarding": return <ProviderOnboarding />
-    case "providerVerification": return <ProviderVerification />
     case "jobDetail": return <ProviderJobDetail go={go} />
     case "providerBids": return <ProviderBids go={go} />
     case "management": return <JobManagement go={go} />

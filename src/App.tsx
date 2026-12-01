@@ -53,7 +53,7 @@ import {
 
 function preloadPage(screen: Screen, role: Role) {
   const customerPage = ["home", "workFeed", "map", "post", "jobs", "bids", "checkout", "track", "chat", "review", "dispute", "history", "saved", "settings", "hiringAnalytics", "hiringGuide"]
-  const providerPage = ["providerHome", "listingCreate", "onboarding", "providerVerification", "identityVerification", "feed", "jobDetail", "providerBids", "management", "wallet", "reputation", "training", "plans", "analytics", "ads"]
+  const providerPage = ["providerHome", "listingCreate", "onboarding", "identityVerification", "feed", "jobDetail", "providerBids", "management", "wallet", "reputation", "training", "plans", "analytics", "ads"]
   const adminPage = ["messages", "overview", "actionCenter", "analytics", "monitoring", "users", "verification", "categories", "moderation", "adApprovals", "config", "team"]
   let load: (() => Promise<unknown>) | undefined
 
@@ -525,10 +525,10 @@ function AppShell() {
         return
       }
       const currentRole = authenticatedRoles[0] ?? "consumer"
-      const nextRoute = { role: currentRole, screen: authenticatedRoles.length > 1 ? "workspace" as const : roleHomes[currentRole] }
+      const nextRoute = { role: currentRole, screen: roleHomes[currentRole] }
       window.history.pushState(null, "", workspacePath(nextRoute))
       setRoute(nextRoute)
-      setRouteNotice("You are already signed in. Choose an available workspace or sign out before creating another account.")
+      setRouteNotice("You are already signed in. Sign out before creating a separate account.")
       return
     }
     const nextRoute: WorkspaceRoute = audience === "provider"
@@ -816,63 +816,11 @@ function AppShell() {
       case "welcome":
         return null
       case "workspace":
-        if (!auth.profile) return null
-        return (
-          <div className="content narrow">
-            <PageHeader
-              title="Choose a workspace"
-              description="Switch between the workspaces assigned to your account."
-            />
-            <section className="surface">
-              <div className="card-actions">
-                {authenticatedRoles.map((availableRole) => (
-                  <Button
-                    key={availableRole}
-                    variant={availableRole === role ? "secondary" : "primary"}
-                    onClick={() =>
-                      navigate(availableRole, roleHomes[availableRole])
-                    }
-                  >
-                    {workspaceLabels[availableRole]}
-                  </Button>
-                ))}
-                {authenticatedRoles.includes("consumer") &&
-                  !authenticatedRoles.includes("provider") && (
-                    <Button
-                      variant="secondary"
-                      onClick={() => navigate("consumer", "providerApply")}
-                    >
-                      Apply to offer services
-                    </Button>
-                  )}
-              </div>
-              <p className="auth-terms">
-                Providers can publish up to ten service listings before ID approval. Approval removes the listing limit.
-              </p>
-              <Button
-                variant="secondary"
-                icon="logout"
-                disabled={signingOut}
-                onClick={() => void signOutAndReturnToLogin()}
-              >
-                {signingOut ? "Signing out…" : "Sign out"}
-              </Button>
-            </section>
-          </div>
-        )
-      case "providerApply":
-        return (
-          <ProviderApplicationScreen
-            onComplete={() => {
-              void auth.refreshProfile().then((profile) => {
-                if (profile?.roles.includes("provider")) navigate("provider", "feed")
-                else setRouteNotice("Your provider access could not be confirmed. Please retry or contact support.")
-              }).catch((error: unknown) => {
-                setRouteNotice(error instanceof Error ? error.message : "Your provider access could not be confirmed. Please try again.")
-              })
-            }}
-          />
-        )
+        if (role === "provider") return <ProviderScreens screen="providerHome" go={go} />
+        if (role === "admin") return <AdminConsoleScreen screen="overview" />
+        if (role === "support") return <SupportScreens screen="disputes" />
+        if (role === "partner") return <PrototypeScreens screen="programmes" />
+        return <CustomerScreens screen="home" go={go} onOpenProvider={openProvider} />
       case "home":
         return <CustomerScreens screen="home" go={go} onOpenProvider={openProvider} />
       case "workFeed":
@@ -923,8 +871,6 @@ function AppShell() {
         return <ProviderScreens screen="listingCreate" go={go} />
       case "onboarding":
         return <ProviderScreens screen="onboarding" go={go} />
-      case "providerVerification":
-        return <ProviderScreens screen="providerVerification" go={go} />
       case "identityVerification":
         return <CustomerIdentityVerificationScreen go={go} />
       case "feed":
@@ -1014,7 +960,7 @@ function AppShell() {
           key={`${role}-${screen}`}
           initialRole={screen === "signupHirer" ? "consumer" : screen === "signupWorker" ? "provider" : null}
           initialIntent={screen === "signupWorker" ? "supplier" : screen === "signupHirer" ? "customer" : undefined}
-          initialStage={screen === "workspace" ? "role" : screen === "login" ? "login" : "signup"}
+          initialStage={screen === "signupHirer" || screen === "signupWorker" ? "signup" : "login"}
           chooseWorkspace={chooseWorkspace}
           goHome={goWelcome}
           createAccount={openSignup}
@@ -1024,6 +970,33 @@ function AppShell() {
     )
   if (screen === "adminInviteAccept")
     return <Suspense fallback={<p className="center-note" role="status">Loading secure invitation…</p>}><AdminConsoleScreen screen="acceptInvite" /></Suspense>
+  // A hirer who chooses to become a worker must see the worker application,
+  // not the hirer navigation shell while their provider profile is pending.
+  if (screen === "providerApply")
+    return (
+      <DemoContext.Provider value={{ store, updateStore }}>
+        <div className="provider-onboarding-shell">
+          <header className="provider-onboarding-header">
+            <button className="brand" type="button" onClick={goWelcome}>
+              <span>O</span>
+              <strong>OddJobs<em>.com</em></strong>
+            </button>
+            <span>Worker account setup</span>
+          </header>
+          {routeNotice && <div className="route-access-notice" role="alert">{routeNotice}</div>}
+          <ProviderApplicationScreen
+            onComplete={() => {
+              void auth.refreshProfile().then((profile) => {
+                if (profile?.roles.includes("provider")) navigate("provider", "feed")
+                else setRouteNotice("Your worker access could not be confirmed. Please try again or contact support.")
+              }).catch((error: unknown) => {
+                setRouteNotice(error instanceof Error ? error.message : "Your worker access could not be confirmed. Please try again.")
+              })
+            }}
+          />
+        </div>
+      </DemoContext.Provider>
+    )
   return (
     <DemoContext.Provider value={{ store, updateStore }}>
       <div className={`app role-${role}`}>

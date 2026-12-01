@@ -9,6 +9,7 @@ import { ListingReviewForm } from "../marketplace/ListingReviewForm"
 import { ServiceMessages } from "../marketplace/ServiceMessages"
 import { Avatar, Badge, Button, Icon, Metric, PageHeader, ProviderCard, Sponsored } from "../../shared/components/WorkspaceUi"
 import { ProviderDirectoryCard, ProviderProfileModal } from "./ProviderDirectory"
+import { ProviderVerificationSettings } from "../provider/ProviderScreens"
 
 const photos = {
   amina: "https://images.unsplash.com/photo-1764166471609-c75e2c6bfdb2?auto=format&fit=crop&w=500&q=80",
@@ -1510,12 +1511,15 @@ function Settings({ go, profileView = false }: { go: (s: Screen) => void; profil
           <Button disabled={workerProfileSaving || !workerName.trim() || !workerProfile || Number(workerTravelDistance) < 1 || Number(workerTravelDistance) > 250 || !Number.isInteger(Number(workerTravelDistance)) || (workerName.trim() === workerProfile.publicName && workerRegion.trim() === workerProfile.region && workerBio.trim() === workerProfile.bio && workerServiceLatitude === (workerProfile.serviceLatitude ?? null) && workerServiceLongitude === (workerProfile.serviceLongitude ?? null) && Number(workerTravelDistance) === (workerProfile.maxTravelDistanceKm ?? 25))} onClick={() => void saveWorkerProfile()}>{workerProfileSaving? "Saving…" : "Save my profile"}</Button>
         </>}
       </section>}
+      {hasProviderRole && <section className="card setting-card account-settings-card">
+        <ProviderVerificationSettings embedded />
+      </section>}
       <section className="card setting-card account-settings-card">
         <h2>{isAdmin? "Admin profile" : "Account profile"}</h2>
         <label>Profile photo<div className="account-avatar-edit"><Avatar src={avatarPreview || auth.getProfileAvatarUrl(auth.profile?.avatarPath)} name={displayName || "Your profile"} /><input type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setAvatarFile(event.target.files?.[0] ?? null)} /></div><small>JPG, PNG, or WebP; up to 2 MB.</small></label>
         <label>Display name<input value={displayName} maxLength={120} onChange={(event) => setDisplayName(event.target.value)} /></label>
         {profileMessage && <p className={profileMessage.startsWith("Your account")? "form-success" : "form-error"} role="status">{profileMessage}</p>}
-        <div className="card-actions"><Button disabled={profileBusy || !displayName.trim() || (displayName.trim() === auth.profile?.displayName && !avatarFile)} onClick={() => void saveProfile()}>{profileBusy? "Saving…" : "Save profile"}</Button>{!isAdmin && auth.profile?.roles.includes("consumer") && <Button variant="secondary" onClick={() => go("identityVerification")}>Hirer ID verification</Button>}{!isAdmin && auth.profile?.roles.includes("provider") && <Button variant="secondary" onClick={() => go("providerVerification")}>Worker ID verification</Button>}</div>
+        <div className="card-actions"><Button disabled={profileBusy || !displayName.trim() || (displayName.trim() === auth.profile?.displayName && !avatarFile)} onClick={() => void saveProfile()}>{profileBusy? "Saving…" : "Save profile"}</Button>{!isAdmin && auth.profile?.roles.includes("consumer") && <Button variant="secondary" onClick={() => go("identityVerification")}>Hirer ID verification</Button>}</div>
       </section>
       {isAdmin && <>
         <section className="card setting-card account-settings-card">

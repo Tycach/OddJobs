@@ -44,6 +44,7 @@ import type {
   AuthenticatedPrincipal,
   MarketplaceStore,
   MarketplaceProvider,
+  ProviderApplication,
   ProviderApplicationInput,
   ProviderVerificationSummary,
   CustomerVerificationSummary,
@@ -3555,10 +3556,11 @@ export async function buildApp({
         response: {
           200: {
             type: "object",
-            required: ["status", "documentType"],
+            required: ["status", "documentType", "reviewReason"],
             properties: {
               status: { type: "string" },
               documentType: { type: "string", nullable: true },
+              reviewReason: { type: "string", nullable: true },
             },
           },
           401: { type: "object", properties: { error: { type: "string" } } },
@@ -3573,7 +3575,7 @@ export async function buildApp({
       const verification: ProviderVerificationSummary | null =
         await profileStore.getProviderVerification(request.authPrincipal.id)
       reply.header("Cache-Control", "no-store")
-      return verification ?? { status: "not_started", documentType: null }
+      return verification ?? { status: "not_started", documentType: null, reviewReason: null }
     },
   )
 
@@ -3716,6 +3718,8 @@ export async function buildApp({
 
           403: { type: "object", properties: { error: { type: "string" } } },
 
+          409: { type: "object", properties: { error: { type: "string" } } },
+
           503: { type: "object", properties: { error: { type: "string" } } },
         },
       },
@@ -3744,8 +3748,16 @@ export async function buildApp({
         return reply.code(403).send({ error: "This account is not active." })
       }
 
+      const currentVerification = await profileStore.getProviderVerification?.(request.authPrincipal.id)
+      if (currentVerification?.status === "verified") {
+        return reply.code(409).send({ error: "Your identity is already verified. Contact support if your details need to change." })
+      }
+      if (currentVerification?.status === "in_review") {
+        return reply.code(409).send({ error: "Your identity documents are already being reviewed. Please wait for the review result." })
+      }
+
       const settings = await adminStore.getAdminSettings()
-      if (!settings.newProviderApplicationsEnabled) {
+      if (!settings.newProviderApplicationsEnabled && currentVerification?.status !== "rejected") {
         return reply.code(403).send({ error: "New provider applications are currently paused." })
       }
 
@@ -3769,23 +3781,25 @@ export async function buildApp({
         }
       }
 
-      const application = await profileStore.submitProviderApplication(
-        request.authPrincipal.id,
-
-        {
-          publicName: request.body.publicName.trim(),
-
-          bio: request.body.bio.trim(),
-
-          region: request.body.region.trim(),
-
-          ...(request.body.documentType ? { documentType: request.body.documentType } : {}),
-
-          ...(request.body.documentPath ? { documentPath: request.body.documentPath } : {}),
-
-          ...(request.body.skillsEvidence ? { skillsEvidence: request.body.skillsEvidence.trim() } : {}),
-        },
-      )
+      let application: ProviderApplication
+      try {
+        application = await profileStore.submitProviderApplication(
+          request.authPrincipal.id,
+          {
+            publicName: request.body.publicName.trim(),
+            bio: request.body.bio.trim(),
+            region: request.body.region.trim(),
+            ...(request.body.documentType ? { documentType: request.body.documentType } : {}),
+            ...(request.body.documentPath ? { documentPath: request.body.documentPath } : {}),
+            ...(request.body.skillsEvidence ? { skillsEvidence: request.body.skillsEvidence.trim() } : {}),
+          },
+        )
+      } catch (error) {
+        if (error instanceof MarketplaceConflictError) {
+          return reply.code(409).send({ error: error.message })
+        }
+        throw error
+      }
 
       if (request.body.documentPath) {
         await adminStore.recordAdminAuditEvent({

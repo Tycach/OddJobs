@@ -2625,34 +2625,33 @@ export class PrismaDatabase
     application: ProviderApplicationInput,
   ): Promise<ProviderApplication> {
     const profile = await this.client.$transaction(async (transaction) => {
-      let providerProfile = await transaction.providerProfile.upsert({
-        where: { userId },
+      let providerProfile = await transaction.providerProfile.findUnique({ where: { userId } })
 
-        create: {
-          userId,
+      if (providerProfile?.verificationStatus === "VERIFIED") {
+        throw new MarketplaceConflictError("Your identity is already verified. Contact support if your details need to change.")
+      }
+      if (providerProfile?.verificationStatus === "IN_REVIEW") {
+        throw new MarketplaceConflictError("Your identity documents are already being reviewed. Please wait for the review result.")
+      }
 
-          publicName: application.publicName,
-
-          bio: application.bio,
-
-          region: application.region,
-
-          verificationDocumentType: application.documentType ?? null,
-
-          verificationDocumentPath: application.documentPath ?? null,
-
-          skillsEvidence: application.skillsEvidence ?? null,
-
-          verificationStatus: "IN_REVIEW",
-        },
-
-        update: {},
-      })
+      if (!providerProfile) {
+        providerProfile = await transaction.providerProfile.create({
+          data: {
+            userId,
+            publicName: application.publicName,
+            bio: application.bio,
+            region: application.region,
+            verificationDocumentType: application.documentType ?? null,
+            verificationDocumentPath: application.documentPath ?? null,
+            skillsEvidence: application.skillsEvidence ?? null,
+            verificationStatus: "IN_REVIEW",
+          },
+        })
+      }
 
       if (
         providerProfile.verificationStatus === "NOT_STARTED" ||
-        providerProfile.verificationStatus === "REJECTED" ||
-        providerProfile.verificationStatus === "IN_REVIEW"
+        providerProfile.verificationStatus === "REJECTED"
       ) {
         providerProfile = await transaction.providerProfile.update({
           where: { userId },
@@ -2700,12 +2699,20 @@ export class PrismaDatabase
   async getProviderVerification(userId: string): Promise<ProviderVerificationSummary | null> {
     const profile = await this.client.providerProfile.findUnique({
       where: { userId },
-      select: { verificationStatus: true, verificationDocumentType: true },
+      select: { id: true, verificationStatus: true, verificationDocumentType: true },
     })
     if (!profile) return null
+    const latestRejection = profile.verificationStatus === "REJECTED"
+      ? await this.client.providerVerificationReview.findFirst({
+        where: { providerProfileId: profile.id, decision: "REJECTED" },
+        orderBy: { createdAt: "desc" },
+        select: { reason: true },
+      })
+      : null
     return {
       status: profile.verificationStatus.toLowerCase(),
       documentType: profile.verificationDocumentType,
+      reviewReason: latestRejection?.reason ?? null,
     }
   }
 

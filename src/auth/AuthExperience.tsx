@@ -89,7 +89,11 @@ export default function AuthExperience({
 }: AuthExperienceProps) {
   const auth = useAuth()
 
-  const [stage, setStage] = useState<AuthStage>(initialStage)
+  const [stage, setStage] = useState<AuthStage>(initialStage === "role" ? "login" : initialStage)
+
+  useEffect(() => {
+    if (stage === "role") setStage("login")
+  }, [stage])
 
   const [intent, setIntent] = useState<SignupIntent>(initialIntent ?? (initialRole === "provider" ? "supplier" : "customer"))
 

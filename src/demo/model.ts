@@ -30,7 +30,6 @@ export type Screen =
   | "settings"
   | "providerHome"
   | "onboarding"
-  | "providerVerification"
   | "identityVerification"
   | "feed"
   | "jobDetail"

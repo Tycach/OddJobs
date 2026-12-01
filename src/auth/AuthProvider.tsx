@@ -33,11 +33,14 @@ export type ProviderApplication = {
   skillsEvidence: string
 
   status: string
+
+  reviewReason?: string | null
 }
 
 export type ProviderVerificationSummary = {
   status: string
   documentType: string | null
+  reviewReason?: string | null
 }
 
 export type CustomerVerificationSummary = {
@@ -935,6 +938,16 @@ function getAuthErrorMessage(
   const code = error.code?.toLowerCase() ?? ""
 
   const message = error.message.toLowerCase()
+
+  if (
+    code.includes("user_already_exists") ||
+    code.includes("email_exists") ||
+    code.includes("phone_exists") ||
+    message.includes("user already registered") ||
+    message.includes("already been registered")
+  ) {
+    return "An account with these details already exists. Sign in instead, or reset your password if needed."
+  }
 
   if (
     message.includes("provider is not enabled") ||
