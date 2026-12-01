@@ -1343,6 +1343,8 @@ function marketplacePost<T>(path: string, body?: unknown): Promise<T> {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [profile, setProfile] = useState<AuthProfile | null>(null)
 
+  const [authenticatedUserId, setAuthenticatedUserId] = useState<string | null>(null)
+
   const [loading, setLoading] = useState(Boolean(supabase))
 
   const [recovery, setRecovery] = useState(false)
@@ -1361,6 +1363,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!session) {
         loadingToken = null
 
+        setAuthenticatedUserId(null)
+
         setPolicyConsentRequired(false)
 
         setProfile(null)
@@ -1369,6 +1373,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         return
       }
+
+      setAuthenticatedUserId(session.user.id)
 
       if (loadingToken === session.access_token) return
 
@@ -1958,6 +1964,126 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       )
     }
   }
+
+  useEffect(() => {
+    if (!authenticatedUserId || !supabase) return
+
+    const idleTimeoutMs = 10 * 60 * 1000
+    const activityKey = `oddjobs-last-activity-${authenticatedUserId}`
+    let lastActivityAt = Date.now()
+    let lastStoredAt = 0
+    let logoutTimer: number | undefined
+    let storageTimer: number | undefined
+    let signingOut = false
+    let storageErrorReported = false
+
+    const reportStorageError = (error: unknown) => {
+      if (storageErrorReported) return
+      storageErrorReported = true
+      console.error("Unable to synchronize inactivity across tabs.", error)
+    }
+
+    const readSharedActivity = () => {
+      try {
+        const stored = window.localStorage.getItem(activityKey)
+        const timestamp = Number(stored)
+        if (stored && Number.isFinite(timestamp)) {
+          lastActivityAt = Math.max(lastActivityAt, timestamp)
+        }
+      } catch (error) {
+        reportStorageError(error)
+      }
+      return lastActivityAt
+    }
+
+    const writeSharedActivity = (timestamp: number) => {
+      try {
+        window.localStorage.setItem(activityKey, String(timestamp))
+        lastStoredAt = Date.now()
+      } catch (error) {
+        reportStorageError(error)
+      }
+    }
+
+    const scheduleSharedActivityWrite = (immediate: boolean) => {
+      const now = Date.now()
+      if (immediate || now - lastStoredAt >= 1000) {
+        if (storageTimer !== undefined) window.clearTimeout(storageTimer)
+        storageTimer = undefined
+        writeSharedActivity(lastActivityAt)
+        return
+      }
+      if (storageTimer !== undefined) return
+
+      storageTimer = window.setTimeout(() => {
+        storageTimer = undefined
+        writeSharedActivity(lastActivityAt)
+      }, Math.max(0, 1000 - (now - lastStoredAt)))
+    }
+
+    const signOutIfIdle = async () => {
+      if (signingOut) return
+
+      const idleFor = Date.now() - readSharedActivity()
+      if (idleFor < idleTimeoutMs) {
+        scheduleLogout()
+        return
+      }
+
+      signingOut = true
+      try {
+        await signOut()
+      } catch (error) {
+        console.error("Automatic sign-out after inactivity failed.", error)
+        signingOut = false
+        logoutTimer = window.setTimeout(() => void signOutIfIdle(), 30_000)
+      }
+    }
+
+    const scheduleLogout = () => {
+      if (logoutTimer !== undefined) window.clearTimeout(logoutTimer)
+      const idleFor = Date.now() - readSharedActivity()
+      logoutTimer = window.setTimeout(
+        () => void signOutIfIdle(),
+        Math.max(0, idleTimeoutMs - idleFor),
+      )
+    }
+
+    const handleActivity = (event: Event) => {
+      lastActivityAt = Date.now()
+      scheduleSharedActivityWrite(event.type !== "pointermove" && event.type !== "scroll")
+      if (!signingOut) scheduleLogout()
+    }
+
+    const handleStorage = (event: StorageEvent) => {
+      if (event.key !== activityKey || !event.newValue) return
+      const timestamp = Number(event.newValue)
+      if (!Number.isFinite(timestamp) || timestamp <= lastActivityAt) return
+
+      lastActivityAt = timestamp
+      if (!signingOut) scheduleLogout()
+    }
+
+    scheduleSharedActivityWrite(true)
+    scheduleLogout()
+    window.addEventListener("pointerdown", handleActivity, { passive: true })
+    window.addEventListener("pointermove", handleActivity, { passive: true })
+    window.addEventListener("keydown", handleActivity)
+    window.addEventListener("scroll", handleActivity, { passive: true, capture: true })
+    window.addEventListener("touchstart", handleActivity, { passive: true })
+    window.addEventListener("storage", handleStorage)
+
+    return () => {
+      if (logoutTimer !== undefined) window.clearTimeout(logoutTimer)
+      if (storageTimer !== undefined) window.clearTimeout(storageTimer)
+      window.removeEventListener("pointerdown", handleActivity)
+      window.removeEventListener("pointermove", handleActivity)
+      window.removeEventListener("keydown", handleActivity)
+      window.removeEventListener("scroll", handleActivity, true)
+      window.removeEventListener("touchstart", handleActivity)
+      window.removeEventListener("storage", handleStorage)
+    }
+  }, [authenticatedUserId])
 
   const getAdminUsers = useCallback(
     (limit: number, offset: number) =>

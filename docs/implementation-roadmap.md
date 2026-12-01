@@ -70,6 +70,9 @@ documented and tested.
 - Added a shared responsive orange login/signup experience based on the
   supplied OddJobs reference artwork. Remember-me selects session-only or
   persistent browser storage for new Auth sessions.
+- Authenticated sessions are signed out after ten minutes without user input;
+  activity is synchronized across tabs. This client-side idle timeout does not
+  replace server-side session expiry.
 - Added a public role chooser for customer, provider, and staff sign-in. The
   selected workspace guides navigation; API profile roles remain authoritative.
 - Customers can use both approved-provider discovery and job posting, including
