@@ -50,6 +50,25 @@ export type CustomerVerificationSummary = {
   reviewReason?: string | null
 }
 
+export type HirerJobPostingEligibility = {
+  jobsPosted: number
+  freePostingLimit: number
+  remainingFreePosts: number
+  verificationStatus: "not_started" | "in_review" | "verified" | "rejected"
+  verificationRequired: boolean
+  canPostJob: boolean
+}
+
+export class MarketplaceRequestError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message)
+    this.name = "MarketplaceRequestError"
+  }
+}
+
 export type AuthProfile = {
   id: string
 
@@ -753,6 +772,7 @@ type AuthContextValue = {
   getMarketplaceJobs: (
     view: "consumer" | "provider" | "feed",
   ) => Promise<MarketplaceJob[]>
+  getHirerJobPostingEligibility: () => Promise<HirerJobPostingEligibility>
 
   getMarketplaceProviders: (
     search: string,
@@ -983,7 +1003,7 @@ function getAuthErrorMessage(
     code.includes("invalid_credentials") ||
     message.includes("invalid login credentials")
   ) {
-    return "Those sign-in details don’t match. Check them and try again."
+    return "Check your login details and try again."
   }
 
   if (
@@ -1281,7 +1301,7 @@ async function marketplaceRequest<T>(path: string, init?: RequestInit): Promise<
               ? "This job has changed. Refresh and try again."
               : "We could not complete that marketplace action. Please try again."
       const payload = await response.clone().json().catch(() => null) as
-        | { error?: unknown; message?: unknown }
+        | { error?: unknown; message?: unknown; code?: unknown }
         | null
       const serverMessage =
         typeof payload?.error === "string"
@@ -1289,7 +1309,10 @@ async function marketplaceRequest<T>(path: string, init?: RequestInit): Promise<
           : typeof payload?.message === "string"
             ? payload.message
             : fallback
-      throw new Error(getApiErrorMessage(response.status, serverMessage))
+      throw new MarketplaceRequestError(
+        getApiErrorMessage(response.status, serverMessage),
+        typeof payload?.code === "string" ? payload.code : undefined,
+      )
     }
     const value = (await response.json()) as T
     if (method === "GET") {
@@ -1883,7 +1906,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const serverMessage = typeof responseBody?.error === "string" ? responseBody.error : "Could not submit your identity check."
       throw new Error(getApiErrorMessage(response.status, serverMessage))
     }
-    return await response.json() as CustomerVerificationSummary
+    const result = await response.json() as CustomerVerificationSummary
+    invalidateMarketplaceReadCache()
+    return result
   }, [])
 
   const updateProfile = useCallback(async (displayName: string, avatarFile?: File): Promise<AuthProfile> => {
@@ -2204,6 +2229,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       marketplaceRequest<MarketplaceJob[]>(
         `/v1/jobs?view=${encodeURIComponent(view)}`,
       ),
+    [],
+  )
+
+  const getHirerJobPostingEligibility = useCallback(
+    () => {
+      invalidateMarketplaceReadCache()
+      return marketplaceRequest<HirerJobPostingEligibility>("/v1/me/hiring-eligibility")
+    },
     [],
   )
 
@@ -2638,6 +2671,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         markAdminAdCampaignPaid,
 
         getMarketplaceJobs,
+        getHirerJobPostingEligibility,
         getServiceListings,
         createServiceListing,
         uploadServiceListingMedia,

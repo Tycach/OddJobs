@@ -119,6 +119,18 @@ returns only active, approved provider profiles with public fields. Staff can
 search marketplace jobs and inspect quotes and activity timelines through
 audited admin routes. Admin job reads do not expose customer contact details.
 
+Hirers may create their first ten jobs without identity verification. All
+successfully created jobs count toward this threshold, including jobs later
+cancelled. From the eleventh job onward, the hirer's customer identity check
+must have an administrator-approved `VERIFIED` status; a submitted or rejected
+check does not unlock posting. `GET /v1/me/hiring-eligibility` returns the
+authenticated hirer's current count and verification requirement, while
+`POST /v1/jobs` enforces the rule transactionally and returns
+`403` with `code: "HIRER_KYC_REQUIRED"` when approval is required. Quote
+acceptance and existing job workflows remain available while verification is
+pending. Customer identity evidence uses the existing private storage and
+audited admin review flow.
+
 Marketplace changes persist in-app notifications and an outbox event in the
 same database transaction. `GET /v1/notifications` and
 `POST /v1/notifications/:notificationId/read` are scoped to the authenticated

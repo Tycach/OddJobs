@@ -483,22 +483,18 @@ function AppShell() {
   }
   const navigate = (nextRole: Role, nextScreen: Screen) => {
     const hasRequestedRole = authenticatedRoles.includes(nextRole)
-    const requestedScreen =
-      auth.profile && !hasRequestedRole ? "login" : nextScreen
-    const nextRoute = {
-      role: nextRole,
-      screen: roleScreens[nextRole].includes(requestedScreen)
-        ? requestedScreen
-        : roleHomes[nextRole],
-    }
+    const nextRoute = auth.profile && !hasRequestedRole
+      ? getAuthenticatedRoute("/login", authenticatedRoles)
+      : {
+          role: nextRole,
+          screen: roleScreens[nextRole].includes(nextScreen)
+            ? nextScreen
+            : roleHomes[nextRole],
+        }
     window.history.pushState(null, "", workspacePath(nextRoute))
     setRoute(nextRoute)
     if (nextRoute.screen !== "profile") setSelectedProviderId(null)
-    setRouteNotice(
-      auth.profile && !hasRequestedRole
-        ? `This account does not have access to ${workspaceLabels[nextRole]}. Sign in with an account for that workspace.`
-        : "",
-    )
+    setRouteNotice("")
     setMobileMenuOpen(false)
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
@@ -516,8 +512,11 @@ function AppShell() {
   }
   const openSignup = (audience: "consumer" | "provider") => {
     if (auth.profile) {
-      if (audience === "provider" && !authenticatedRoles.includes("provider") && authenticatedRoles.includes("consumer")) {
-        navigate("consumer", "providerApply")
+      if (audience === "provider" && !authenticatedRoles.includes("provider") && authenticatedRoles.includes("consumer") && !authenticatedRoles.includes("admin")) {
+        const nextRoute: WorkspaceRoute = { role: "consumer", screen: "providerApply" }
+        window.history.pushState(null, "", workspacePath(nextRoute))
+        setRoute(nextRoute)
+        setRouteNotice("")
         return
       }
       if (authenticatedRoles.includes(audience)) {
@@ -638,38 +637,8 @@ function AppShell() {
       }
       setSelectedProviderId(requestedProviderId)
       const requestedRoute = getWorkspaceRoute(window.location.pathname)
-      const requestedWorkspace = browserParams.get("workspace")
-      const workspaceHint = workspaceRoles.includes(requestedWorkspace as Role)
-        ? requestedWorkspace as Role
-        : requestedRoute.screen === "login" && window.location.pathname !== "/login"
-          ? requestedRoute.role
-          : null
-      if (
-        authenticatedRoles.length > 0 &&
-        workspaceHint &&
-        !authenticatedRoles.includes(workspaceHint) &&
-        !(workspaceHint === "provider" && authenticatedRoles.includes("consumer"))
-      ) {
-        const attempted = workspaceLabels[workspaceHint]
-        const available = workspaceLabels[authenticatedRoles[0] ?? "consumer"]
-        setRouteNotice(`This account does not have access to ${attempted}. You are signed in to ${available}.`)
-      } else if (
-        authenticatedRoles.length > 0 &&
-        !authenticatedRoles.includes(requestedRoute.role) &&
-        requestedRoute.screen !== "login" &&
-        requestedRoute.screen !== "signupHirer" &&
-        requestedRoute.screen !== "signupWorker" &&
-        window.location.pathname.startsWith(`/${requestedRoute.role}`)
-      ) {
-        const attempted = workspaceLabels[requestedRoute.role]
-        const available = workspaceLabels[authenticatedRoles[0] ?? "consumer"]
-        setRouteNotice(
-          `This account does not have access to ${attempted}. You are signed in to ${available}.`,
-        )
-      } else {
-        setRouteNotice("")
-      }
       const nextRoute = getAuthenticatedRoute(window.location.pathname, authenticatedRoles, window.location.search)
+      setRouteNotice("")
       setRoute(nextRoute)
       const isPublicRoute = ["welcome", "workspace", "login", "signupHirer", "signupWorker", "adminInviteAccept"].includes(requestedRoute.screen)
       const returnPath = browserParams.get("next")
@@ -1159,10 +1128,6 @@ function AppShell() {
             ))}
           </nav>
           <div className="sidebar-bottom">
-            <button onClick={() => navigate(role, "settings")}>
-              <Icon name="settings" />
-              <span>Settings</span>
-            </button>
             <button
               disabled={signingOut}
               onClick={() => void signOutAndReturnToLogin()}

@@ -5,7 +5,6 @@ import { useAuth, type AuthMethod, type OAuthProvider } from "./AuthProvider"
 import TermsDialog from "./TermsDialog"
 
 import type { Role } from "../demo/model"
-import { workspaceLabels } from "../app/access"
 
 type AuthStage =
   | "login"
@@ -130,10 +129,6 @@ export default function AuthExperience({
 
   const [logoFailed, setLogoFailed] = useState(false)
 
-  const [showMobileWelcome, setShowMobileWelcome] = useState(
-    initialStage === "login" && initialRole !== null && initialRole !== "admin",
-  )
-
   const setError = (message: string) => {
     if (errorTimeout.current !== null) {
       window.clearTimeout(errorTimeout.current)
@@ -161,11 +156,6 @@ export default function AuthExperience({
   const selectedRole = initialRole ?? "consumer"
 
   const canRegister = adminInvitationSignup || !["admin", "support", "partner"].includes(selectedRole)
-  const accountRoleMismatch = Boolean(
-    initialRole &&
-    auth.profile &&
-    !auth.profile.roles.includes(initialRole),
-  )
 
   const startSignup = (nextIntent: SignupIntent) => {
     setIntent(initialRole === "provider" ? "supplier" : initialRole === "consumer" ? "customer" : nextIntent)
@@ -190,25 +180,6 @@ export default function AuthExperience({
     }
 
     setStage("login")
-  }
-
-  const openMobileLogin = () => {
-    setError("")
-    setNotice("")
-    setStage("login")
-    setShowMobileWelcome(false)
-  }
-
-  const openMobileSignup = (nextIntent: SignupIntent) => {
-    startSignup(nextIntent)
-    setShowMobileWelcome(false)
-  }
-
-  const returnToMobileWelcome = () => {
-    setError("")
-    setNotice("")
-    setStage("login")
-    setShowMobileWelcome(true)
   }
 
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
@@ -640,91 +611,7 @@ export default function AuthExperience({
 
   return (
     <main className="auth-experience">
-      <section className="auth-art" aria-label="OddJobs marketplace">
-        <div className="auth-art-frame">
-          <img
-            src={`${import.meta.env.BASE_URL}oddjobs-auth-art.jpg`}
-            alt="OddJobs: Find. Hire. Get it done. Trusted local service professionals."
-          />
-        </div>
-      </section>
-      <section
-        className={`mobile-auth-welcome${showMobileWelcome ? "" : " mobile-auth-welcome-hidden"}`}
-        aria-label="Welcome to OddJobs"
-      >
-        <div className="mobile-auth-brand">
-          {logoFailed ? (
-            <div className="auth-panel-brand-fallback" aria-label="OddJobs.com">
-              <strong>OddJobs.com</strong>
-              <span>Building doors where none exist.</span>
-            </div>
-          ) : (
-            <img
-              src={`${import.meta.env.BASE_URL}oddjobs-logo.png`}
-              alt="OddJobs.com — Building doors where none exist."
-              onError={() => setLogoFailed(true)}
-            />
-          )}
-        </div>
-        <div className="mobile-auth-art">
-          <img
-            src={`${import.meta.env.BASE_URL}oddjobs-auth-art.jpg`}
-            alt=""
-          />
-        </div>
-        <div className="mobile-auth-intro">
-          <h1>Hire a worker or find work.</h1>
-          <p>Post a job and choose a worker, or bid on jobs and do the work.</p>
-        </div>
-        <div className="mobile-auth-actions">
-          <button type="button" className="auth-submit" onClick={openMobileLogin}>
-            Log in
-          </button>
-          {canRegister && initialRole !== "provider" && (
-            <button
-              type="button"
-              className="mobile-auth-signup"
-              onClick={() => openMobileSignup("customer")}
-            >
-              Hire a worker
-            </button>
-          )}
-        </div>
-        {canRegister && initialRole === "provider" && (
-          <button
-            type="button"
-            className="mobile-auth-supplier"
-            onClick={() => openMobileSignup("supplier")}
-          >
-            Find work
-          </button>
-        )}
-        <button
-          type="button"
-          className="auth-workspace-link"
-          onClick={() => chooseWorkspace("admin")}
-        >
-          Staff sign-in
-        </button>
-        <button type="button" className="mobile-auth-home" onClick={goHome}>
-          Back to OddJobs home
-        </button>
-      </section>
-      <section
-        className={`auth-panel${showMobileWelcome ? " auth-panel-mobile-hidden" : ""}`}
-      >
-        {initialStage === "login" &&
-          initialRole !== null &&
-          !showMobileWelcome &&
-          (stage === "login" || stage === "signup") && (
-            <button
-              type="button"
-              className="mobile-auth-back"
-              onClick={returnToMobileWelcome}
-            >
-              ← Back
-            </button>
-          )}
+      <section className="auth-panel">
         <div className="auth-panel-brand">
           {logoFailed ? (
             <div className="auth-panel-brand-fallback" aria-label="OddJobs.com">
@@ -874,36 +761,6 @@ export default function AuthExperience({
                 <p className="auth-subtitle">
                   Sign in to find jobs, submit bids, and manage your awarded work.
                 </p>
-              )}
-              {accountRoleMismatch && (
-                <div className="auth-inline-note" role="alert">
-                  <p>
-                    This account does not have access to the {workspaceLabels[initialRole]} workspace.
-                    Sign in with an account that has this role, or sign out to use a
-                    different account.
-                  </p>
-                  <button
-                    type="button"
-                    className="auth-text-button"
-                    onClick={() =>
-                      void auth
-                        .signOut()
-                        .then(() => {
-                          setError("")
-                          setNotice("You are signed out. Enter the account for this workspace.")
-                        })
-                        .catch((caught: unknown) =>
-                          setError(
-                            caught instanceof Error
-                              ? caught.message
-                              : "Could not sign out.",
-                          ),
-                        )
-                    }
-                  >
-                    Sign out of this account
-                  </button>
-                </div>
               )}
               {initialRole &&
                 ["admin", "support", "partner"].includes(initialRole) && (

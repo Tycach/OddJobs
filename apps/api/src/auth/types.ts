@@ -54,6 +54,21 @@ export type CustomerVerificationSummary = {
   reviewReason?: string | null
 }
 
+export type CustomerVerificationStatus =
+  | "not_started"
+  | "in_review"
+  | "verified"
+  | "rejected"
+
+export type HiringEligibility = {
+  jobsPosted: number
+  freePostingLimit: number
+  remainingFreePosts: number
+  verificationStatus: CustomerVerificationStatus
+  verificationRequired: boolean
+  canPostJob: boolean
+}
+
 export type MarketplaceJobStatus =
   | "open"
   | "awarded"
@@ -400,7 +415,15 @@ export class MarketplaceConflictError extends Error {
   }
 }
 
+export class HirerVerificationRequiredError extends Error {
+  constructor(readonly jobsPosted: number) {
+    super("Approved hirer identity verification is required to post more than 10 jobs.")
+    this.name = "HirerVerificationRequiredError"
+  }
+}
+
 export interface MarketplaceStore {
+  getHiringEligibility?(userId: string): Promise<HiringEligibility>
   getJobHirerSummary?(providerUserId: string, jobId: string): Promise<{ displayName: string; memberSince: string; verified: boolean; completedJobs: number } | null>
   hasActiveCommissionRestriction?(userId: string): Promise<boolean>
   listActiveServiceCategories?(): Promise<Array<{ name: string; slug: string }>>

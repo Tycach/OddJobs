@@ -4,9 +4,14 @@ import { randomUUID } from "node:crypto"
 import { PrismaClient, type Prisma } from "./generated/prisma/client.ts"
 
 import {
+  HirerVerificationRequiredError,
   MarketplaceConflictError,
   ModerationEnforcementError,
 } from "./auth/types.js"
+import {
+  getHiringEligibility,
+  HIRER_FREE_JOB_LIMIT,
+} from "./marketplace/hiring-policy.js"
 
 import type {
   AuthenticatedPrincipal,
@@ -47,6 +52,8 @@ import type {
   AdminCustomerVerificationSummary,
   AdminUserSummary,
   AdminVerificationStatus,
+  CustomerVerificationStatus,
+  HiringEligibility,
   ProviderApplication,
   ProviderApplicationInput,
   ProviderVerificationSummary,
@@ -2726,6 +2733,25 @@ export class PrismaDatabase
     } : null
   }
 
+  async getHiringEligibility(userId: string): Promise<HiringEligibility> {
+    const [jobsPosted, verification] = await Promise.all([
+      this.client.job.count({ where: { customerId: userId } }),
+      this.client.customerIdentityVerification.findUnique({
+        where: { userId },
+        select: { status: true },
+      }),
+    ])
+    const verificationStatus: CustomerVerificationStatus =
+      verification?.status === "VERIFIED"
+        ? "verified"
+        : verification?.status === "IN_REVIEW"
+          ? "in_review"
+          : verification?.status === "REJECTED"
+            ? "rejected"
+            : "not_started"
+    return getHiringEligibility(jobsPosted, verificationStatus)
+  }
+
   async submitCustomerVerification(
     userId: string,
     documentType: "national_id" | "passport",
@@ -3287,6 +3313,29 @@ export class PrismaDatabase
       throw new MarketplaceConflictError("Use a future application deadline and a work due date after it. Provide both map coordinates together.")
     }
     const job = await this.client.$transaction(async (transaction) => {
+      await transaction.$queryRaw<{ id: string }[]>`
+        SELECT id FROM users WHERE id = ${userId}::uuid FOR UPDATE
+      `
+      const jobsPosted = await transaction.job.count({
+        where: { customerId: userId },
+      })
+      if (jobsPosted >= HIRER_FREE_JOB_LIMIT) {
+        const verification = await transaction.customerIdentityVerification.findUnique({
+          where: { userId },
+          select: { status: true },
+        })
+        const verificationStatus: CustomerVerificationStatus =
+          verification?.status === "VERIFIED"
+            ? "verified"
+            : verification?.status === "IN_REVIEW"
+              ? "in_review"
+              : verification?.status === "REJECTED"
+                ? "rejected"
+                : "not_started"
+        if (!getHiringEligibility(jobsPosted, verificationStatus).canPostJob) {
+          throw new HirerVerificationRequiredError(jobsPosted)
+        }
+      }
       const created = await transaction.job.create({
         data: {
           customerId: userId,

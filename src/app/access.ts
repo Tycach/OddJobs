@@ -35,7 +35,7 @@ export const workspaceLabels: Record<Role, string> = {
 
 export const roleScreens: Record<Role, readonly Screen[]> = {
   consumer: [
-    "workspace", "login", "providerApply", "identityVerification", "home", "workFeed", "post", "jobs", "payments", "bids", "profile", "chat",
+    "workspace", "login", "identityVerification", "home", "workFeed", "post", "jobs", "payments", "bids", "profile", "chat",
     "dispute", "history", "saved", "training", "analytics", "hiringAnalytics", "hiringGuide", "notifications", "settings",
     "adminInviteAccept",
   ],
@@ -123,6 +123,9 @@ export function getWorkspaceRoute(pathname: string): WorkspaceRoute {
     if (pathname === "/login") return { role: "consumer", screen: "login" }
     return { role: "consumer", screen: "welcome" }
   }
+  if (role === "consumer" && screenSegment === "providerApply") {
+    return { role, screen: "login" }
+  }
   // Legacy workspace URLs used to show a separate role picker. Keep the URL
   // compatible, but route it to the shared sign-in page instead.
   if (screenSegment === "workspace") return { role, screen: "login" }
@@ -131,6 +134,11 @@ export function getWorkspaceRoute(pathname: string): WorkspaceRoute {
   if (role === "provider" && screenSegment === "providerVerification") return { role, screen: "settings" }
   const screen = roleScreens[role].find((candidate) => candidate === screenSegment)
   return { role, screen: screen ?? roleHomes[role] }
+}
+
+function defaultAuthenticatedRole(authenticatedRoles: Role[]): Role {
+  const priority: Role[] = ["admin", "consumer", "provider", "support", "partner"]
+  return priority.find((role) => authenticatedRoles.includes(role)) ?? "consumer"
 }
 
 export function getAuthenticatedRoute(
@@ -184,43 +192,36 @@ export function getAuthenticatedRoute(
     if (hintedRole && authenticatedRoles.includes(hintedRole)) {
       return { role: hintedRole, screen: roleHomes[hintedRole] }
     }
-    if (hintedRole === "provider" && authenticatedRoles.includes("consumer")) {
-      return { role: "consumer", screen: "providerApply" }
-    }
     if (hintedRole) {
-      // A requested staff or workspace destination must not silently fall back
-      // to a different workspace when the signed-in profile lacks that role.
-      const defaultRole = authenticatedRoles[0] ?? "consumer"
-      return { role: defaultRole, screen: "workspace" }
+      const defaultRole = defaultAuthenticatedRole(authenticatedRoles)
+      return { role: defaultRole, screen: roleHomes[defaultRole] }
     }
     if (authenticatedRoles.length === 1) {
       const onlyRole = authenticatedRoles[0]
       return { role: onlyRole, screen: roleHomes[onlyRole] }
     }
-    const defaultRole = authenticatedRoles[0] ?? "consumer"
-    // A shared sign-in page should route multi-role accounts to their primary
-    // workspace rather than showing a second workspace picker.
+    const defaultRole = defaultAuthenticatedRole(authenticatedRoles)
     return { role: defaultRole, screen: roleHomes[defaultRole] }
   }
 
   if (requested.screen === "signupHirer") {
+    if (authenticatedRoles.includes("admin")) return { role: "admin", screen: roleHomes.admin }
     if (authenticatedRoles.includes("consumer")) return { role: "consumer", screen: roleHomes.consumer }
-    const defaultRole = authenticatedRoles[0] ?? "consumer"
+    const defaultRole = defaultAuthenticatedRole(authenticatedRoles)
     return { role: defaultRole, screen: authenticatedRoles.length > 1 ? "workspace" : roleHomes[defaultRole] }
   }
 
   if (requested.screen === "signupWorker") {
     if (authenticatedRoles.includes("provider")) return { role: "provider", screen: roleHomes.provider }
+    if (authenticatedRoles.includes("admin")) return { role: "admin", screen: roleHomes.admin }
     if (authenticatedRoles.includes("consumer")) return { role: "consumer", screen: "providerApply" }
-    const defaultRole = authenticatedRoles[0] ?? "consumer"
+    const defaultRole = defaultAuthenticatedRole(authenticatedRoles)
     return { role: defaultRole, screen: authenticatedRoles.length > 1 ? "workspace" : roleHomes[defaultRole] }
   }
 
   if (!authenticatedRoles.includes(requested.role) && requested.screen !== "adminInviteAccept") {
-    // Keep a workspace-specific login page open so it can explain the role mismatch.
-    // Do not silently sign a customer into the provider (or other) dashboard.
-    if (requested.screen === "login") return requested
-    const defaultRole = authenticatedRoles[0] ?? "consumer"
+    // Unassigned workspace routes use an assigned home and cannot grant access.
+    const defaultRole = defaultAuthenticatedRole(authenticatedRoles)
     return { role: defaultRole, screen: roleHomes[defaultRole] }
   }
 
@@ -233,7 +234,7 @@ export function getAuthenticatedRoute(
 export function workspacePath({ role, screen }: WorkspaceRoute) {
   if (screen === "login") return `/login?workspace=${role}`
   if (screen === "signupHirer") return "/signup/hirer"
-  if (screen === "signupWorker") return "/signup/worker"
+  if (screen === "signupWorker" || screen === "providerApply") return "/signup/worker"
   if (screen === "adminInviteAccept") return "/adminInviteAccept"
   return screen === "welcome" ? "/" : `/${role}/${screen}`
 }

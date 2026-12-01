@@ -21,9 +21,11 @@ import { createHash, randomBytes, randomUUID } from "node:crypto"
 import { getHeapStatistics } from "node:v8"
 
 import {
+  HirerVerificationRequiredError,
   MarketplaceConflictError,
   ModerationEnforcementError,
 } from "./auth/types.js"
+import { HIRER_FREE_JOB_LIMIT } from "./marketplace/hiring-policy.js"
 
 import type {
   AccessTokenVerifier,
@@ -41,6 +43,7 @@ import type {
   SupportCategory,
   AdminVerificationSummary,
   AdminVerificationStatus,
+  HiringEligibility,
   AuthenticatedPrincipal,
   MarketplaceStore,
   MarketplaceProvider,
@@ -453,7 +456,12 @@ export async function buildApp({
   const marketplaceErrorSchema = {
     type: "object",
     required: ["error"],
-    properties: { error: { type: "string" } },
+    properties: {
+      error: { type: "string" },
+      code: { type: "string" },
+      jobsPosted: { type: "integer", minimum: 0 },
+      freePostingLimit: { type: "integer", minimum: 1 },
+    },
   } as const
 
   const marketplaceJobInputSchema = {
@@ -1262,6 +1270,38 @@ export async function buildApp({
     },
   )
 
+  app.get("/v1/me/hiring-eligibility", {
+    preHandler: requireMarketplaceRole("consumer"),
+    schema: {
+      tags: ["marketplace"],
+      summary: "Return the authenticated hirer's job-posting and verification eligibility.",
+      security: [{ bearerAuth: [] }],
+      response: {
+        200: {
+          type: "object",
+          required: ["jobsPosted", "freePostingLimit", "remainingFreePosts", "verificationStatus", "verificationRequired", "canPostJob"],
+          properties: {
+            jobsPosted: { type: "integer", minimum: 0 },
+            freePostingLimit: { type: "integer", minimum: 1 },
+            remainingFreePosts: { type: "integer", minimum: 0 },
+            verificationStatus: { type: "string", enum: ["not_started", "in_review", "verified", "rejected"] },
+            verificationRequired: { type: "boolean" },
+            canPostJob: { type: "boolean" },
+          },
+        },
+        403: marketplaceErrorSchema,
+        503: marketplaceErrorSchema,
+      },
+    },
+  }, async (request, reply) => {
+    if (!marketplaceStore?.getHiringEligibility || !request.authPrincipal) {
+      return reply.code(503).send({ error: "Job-posting eligibility is unavailable." })
+    }
+    reply.header("Cache-Control", "no-store")
+    const eligibility: HiringEligibility = await marketplaceStore.getHiringEligibility(request.authPrincipal.id)
+    return eligibility
+  })
+
   app.post(
     "/v1/jobs",
     {
@@ -1301,6 +1341,14 @@ export async function buildApp({
         reply.header("Cache-Control", "no-store")
         return reply.code(201).send(job)
       } catch (error) {
+        if (error instanceof HirerVerificationRequiredError) {
+          return reply.code(403).send({
+            error: error.message,
+            code: "HIRER_KYC_REQUIRED",
+            jobsPosted: error.jobsPosted,
+            freePostingLimit: HIRER_FREE_JOB_LIMIT,
+          })
+        }
         if (error instanceof MarketplaceConflictError) return reply.code(400).send({ error: error.message })
         throw error
       }

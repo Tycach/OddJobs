@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { useAuth, type AdminAuditEvent, type MarketplaceProvider, type ServiceListingMedia } from "../../auth/AuthProvider"
+import { useAuth, MarketplaceRequestError, type AdminAuditEvent, type MarketplaceProvider, type ServiceListingMedia } from "../../auth/AuthProvider"
+import CustomerIdentityVerificationScreen from "../../auth/CustomerIdentityVerificationScreen"
 import { useDemoStore } from "../../demo/context"
 import type { Screen } from "../../demo/model"
 import { useMarketplaceJobData, useMarketplaceJobs, useMarketplaceProviders } from "../marketplace/hooks"
@@ -197,7 +198,19 @@ function PostJob({ go }: { go: (s: Screen) => void }) {
   const previewUrls = useRef(new Set<string>())
   const [error, setError] = useState("")
   const [submitting, setSubmitting] = useState(false)
+  const [eligibility, setEligibility] = useState<Awaited<ReturnType<typeof auth.getHirerJobPostingEligibility>> | null>(null)
+  const [eligibilityError, setEligibilityError] = useState("")
+  const [showVerificationModal, setShowVerificationModal] = useState(false)
+  const refreshEligibility = useCallback(async () => {
+    try {
+      setEligibility(await auth.getHirerJobPostingEligibility())
+      setEligibilityError("")
+    } catch (caught) {
+      setEligibilityError(caught instanceof Error ? caught.message : "Could not load your job-posting eligibility.")
+    }
+  }, [auth.getHirerJobPostingEligibility])
   useEffect(() => () => previewUrls.current.forEach((url) => URL.revokeObjectURL(url)), [])
+  useEffect(() => { void refreshEligibility() }, [refreshEligibility])
   useEffect(() => {
     void auth.getMarketplaceCategories().then((items) => {
       setServiceCategories(items)
@@ -286,6 +299,12 @@ function PostJob({ go }: { go: (s: Screen) => void }) {
       setError("")
       go("bids")
     } catch (requestError) {
+      if (requestError instanceof MarketplaceRequestError && requestError.code === "HIRER_KYC_REQUIRED") {
+        setError("Your hirer identity must be approved before you can post more jobs.")
+        setShowVerificationModal(true)
+        void refreshEligibility()
+        return
+      }
       setError(
         requestError instanceof Error
          ? requestError.message
@@ -329,6 +348,28 @@ function PostJob({ go }: { go: (s: Screen) => void }) {
       <div className="progress">
         <i style={{ width: `${step * 33.3}%` }} />
       </div>
+      {eligibilityError && <p className="caption" role="status">{eligibilityError}</p>}
+      {eligibility && (
+        <section className={`hirer-job-eligibility${eligibility.verificationRequired ? " is-blocked" : ""}`} aria-live="polite">
+          <strong>Job-posting eligibility</strong>
+          {eligibility.jobsPosted < eligibility.freePostingLimit ? (
+            <p>{eligibility.jobsPosted} of {eligibility.freePostingLimit} job posts used. Approved hirer identity verification is required before posting more.</p>
+          ) : eligibility.verificationRequired ? (
+            <>
+              <p>{eligibility.verificationStatus === "in_review"
+                ? "Your hirer identity check is waiting for approval. You can post more jobs once it is approved."
+                : eligibility.verificationStatus === "rejected"
+                  ? "Your hirer identity check was not approved. Update your documents and resubmit to post more jobs."
+                  : "You’ve reached the 10-job limit. Submit your hirer identity documents and wait for approval before posting more."}</p>
+              <Button variant="secondary" onClick={() => setShowVerificationModal(true)}>
+                {eligibility.verificationStatus === "in_review" ? "View verification status" : "Complete hirer verification"}
+              </Button>
+            </>
+          ) : (
+            <p>Your hirer identity is approved. You can continue posting jobs.</p>
+          )}
+        </section>
+      )}
       <div className="form-card">
         {step === 1 && (
           <>
@@ -493,17 +534,41 @@ function PostJob({ go }: { go: (s: Screen) => void }) {
             </Button>
           )}
           <Button
-            disabled={submitting || uploadingMedia || attachments.some((item) => !item.path)}
+            disabled={submitting || uploadingMedia || attachments.some((item) => !item.path) || (step === 3 && eligibility?.canPostJob === false)}
             onClick={() =>
               step < 3
                ? continueStep()
                 : void postJob()
             }
           >
-            {step < 3? "Continue" : submitting? "Publishing…" : "Publish job"}
+            {step < 3? "Continue" : submitting? "Publishing…" : eligibility?.canPostJob === false ? "Verification required" : "Publish job"}
           </Button>
         </div>
       </div>
+      {showVerificationModal && (
+        <div className="notification-modal-backdrop" role="presentation" onMouseDown={(event) => {
+          if (event.target === event.currentTarget) setShowVerificationModal(false)
+        }}>
+          <section className="notification-modal hirer-kyc-modal" role="dialog" aria-modal="true" aria-labelledby="hirer-kyc-modal-title">
+            <div className="notification-modal-heading">
+              <div>
+                <p className="eyebrow">Required for additional job posts</p>
+                <h2 id="hirer-kyc-modal-title">Verify your hirer identity</h2>
+              </div>
+              <button type="button" className="notification-modal-close" onClick={() => setShowVerificationModal(false)} aria-label="Close hirer verification">×</button>
+            </div>
+            <CustomerIdentityVerificationScreen
+              go={go}
+              onBackToJob={() => {
+                setShowVerificationModal(false)
+                setError("")
+                void refreshEligibility()
+              }}
+              onVerificationUpdated={() => void refreshEligibility()}
+            />
+          </section>
+        </div>
+      )}
     </div>
   )
 }

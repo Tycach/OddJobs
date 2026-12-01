@@ -4,7 +4,10 @@ import test from "node:test"
 
 import { buildApp } from "../src/app.js"
 
-import { ModerationEnforcementError } from "../src/auth/types.js"
+import {
+  HirerVerificationRequiredError,
+  ModerationEnforcementError,
+} from "../src/auth/types.js"
 
 import type {
   AccessTokenVerifier,
@@ -1896,6 +1899,70 @@ test("dual-role accounts can post jobs while retaining their provider role", asy
   assert.equal(response.statusCode, 201, response.body)
   await app.close()
 })
+
+test("hirer KYC eligibility blocks only additional job posts, not quote acceptance", async () => {
+  const marketplaceStore = createTestMarketplaceStore()
+  marketplaceStore.getHiringEligibility = async () => ({
+    jobsPosted: 10,
+    freePostingLimit: 10,
+    remainingFreePosts: 0,
+    verificationStatus: "in_review",
+    verificationRequired: true,
+    canPostJob: false,
+  })
+  const app = await buildApp({ config, database: null, authVerifier, profileStore, marketplaceStore })
+  const authorization = { authorization: "Bearer valid-token" }
+  const created = await app.inject({
+    method: "POST",
+    url: "/v1/jobs",
+    headers: authorization,
+    payload: { title: "Repair a leaking tap", description: "The kitchen tap is leaking and needs repair.", category: "Plumbing", locationLabel: "Nairobi", budgetMinor: 250000 },
+  })
+  assert.equal(created.statusCode, 201)
+
+  const quote = await app.inject({
+    method: "POST",
+    url: `/v1/jobs/${created.json().id}/quotes`,
+    headers: { authorization: "Bearer provider-token" },
+    payload: { amountMinor: 230000, message: "I can repair the tap tomorrow morning.", availability: "Tomorrow morning" },
+  })
+  assert.equal(quote.statusCode, 201)
+
+  marketplaceStore.createJob = async (_userId, _input, _requestId) => {
+    throw new HirerVerificationRequiredError(10)
+  }
+  const blocked = await app.inject({
+    method: "POST",
+    url: "/v1/jobs",
+    headers: authorization,
+    payload: { title: "Another job", description: "This additional job requires approved hirer verification.", category: "Plumbing", locationLabel: "Nairobi" },
+  })
+  assert.equal(blocked.statusCode, 403)
+  assert.deepEqual(blocked.json(), {
+    error: "Approved hirer identity verification is required to post more than 10 jobs.",
+    code: "HIRER_KYC_REQUIRED",
+    jobsPosted: 10,
+    freePostingLimit: 10,
+  })
+
+  const eligibility = await app.inject({
+    method: "GET",
+    url: "/v1/me/hiring-eligibility",
+    headers: authorization,
+  })
+  assert.equal(eligibility.statusCode, 200)
+  assert.equal(eligibility.json().canPostJob, false)
+  assert.equal(eligibility.json().verificationStatus, "in_review")
+
+  const accepted = await app.inject({
+    method: "POST",
+    url: `/v1/jobs/${created.json().id}/quotes/${quote.json().id}/accept`,
+    headers: authorization,
+  })
+  assert.equal(accepted.statusCode, 200)
+  await app.close()
+})
+
 test("marketplace activity is available to admins only and access is audited", async () => {
   adminEvents.length = 0
   const app = await buildApp({

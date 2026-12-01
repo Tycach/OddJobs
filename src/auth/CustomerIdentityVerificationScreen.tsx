@@ -3,7 +3,15 @@ import { useAuth, type CustomerVerificationSummary } from "./AuthProvider"
 import type { Screen } from "../demo/model"
 import { Button, PageHeader } from "../shared/components/WorkspaceUi"
 
-export default function CustomerIdentityVerificationScreen({ go }: { go: (screen: Screen) => void }) {
+export default function CustomerIdentityVerificationScreen({
+  go,
+  onBackToJob,
+  onVerificationUpdated,
+}: {
+  go: (screen: Screen) => void
+  onBackToJob?: () => void
+  onVerificationUpdated?: () => void
+}) {
   const auth = useAuth()
   const [status, setStatus] = useState<CustomerVerificationSummary | null>(null)
   const [documentType, setDocumentType] = useState<"national_id" | "passport">("national_id")
@@ -22,6 +30,7 @@ export default function CustomerIdentityVerificationScreen({ go }: { go: (screen
     try {
       setStatus(await auth.submitCustomerVerification({ documentType, document, identityDisclosureAccepted: disclosure }))
       setDocument(null)
+      onVerificationUpdated?.()
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "Could not submit your identity check.")
     } finally {
@@ -45,7 +54,7 @@ export default function CustomerIdentityVerificationScreen({ go }: { go: (screen
       </>}
       {status?.status === "in_review" && <p role="status">Your identity check is waiting for an administrator review.</p>}
       {status?.status === "verified" && <p role="status">Your hirer identity has been verified.</p>}
-      <Button variant="secondary" onClick={() => go("settings")}>Back to settings</Button>
+      <Button variant="secondary" onClick={() => onBackToJob ? onBackToJob() : go("settings")}>{onBackToJob ? "Back to job post" : "Back to settings"}</Button>
     </section>
   </div>
 }
