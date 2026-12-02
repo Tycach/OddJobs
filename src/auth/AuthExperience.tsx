@@ -891,13 +891,6 @@ export default function AuthExperience({
                   <button type="button" className="auth-supplier-button" onClick={() => createAccount("provider")}>
                     Create a worker account <span aria-hidden="true">→</span>
                   </button>
-                  <p className="auth-inline-note">
-                    Staff use their provisioned account.{" "}
-                    <button type="button" className="auth-text-button" onClick={() => goToLogin("admin")}>
-                      Staff sign in
-                    </button>
-                    {" "}sets the destination to the admin workspace; access is checked after sign-in.
-                  </p>
                 </div>
               )}
               {initialRole !== "admin" && <button
