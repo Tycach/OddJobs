@@ -21,6 +21,7 @@ export type Screen =
   | "checkout"
   | "track"
   | "chat"
+  | "support"
   | "messages"
   | "review"
   | "dispute"

@@ -36,13 +36,13 @@ export const workspaceLabels: Record<Role, string> = {
 export const roleScreens: Record<Role, readonly Screen[]> = {
   consumer: [
     "workspace", "login", "identityVerification", "home", "workFeed", "post", "jobs", "payments", "bids", "profile", "chat",
-    "dispute", "history", "saved", "training", "analytics", "hiringAnalytics", "hiringGuide", "notifications", "settings",
+    "support", "dispute", "history", "saved", "training", "analytics", "hiringAnalytics", "hiringGuide", "notifications", "settings",
     "adminInviteAccept",
   ],
   provider: [
     "login", "providerHome", "profile", "feed", "jobDetail", "providerBids",
     "management", "wallet", "reputation",
-    "notifications", "chat", "settings", "adminInviteAccept",
+    "notifications", "chat", "support", "settings", "adminInviteAccept",
   ],
   admin: [
     "login", "overview", "actionCenter", "team", "users", "verification", "categories", "moderation",
@@ -63,7 +63,8 @@ export const navigation: Record<Role, { label: string; icon: string; screen: Scr
     { label: "Hiring guide", icon: "book", screen: "training" },
     { label: "Analytics", icon: "chart", screen: "hiringAnalytics" },
     { label: "Messages", icon: "message", screen: "chat" },
-    { label: "Help & disputes", icon: "shield", screen: "dispute" },
+    { label: "Help & Support", icon: "message", screen: "support" },
+    { label: "Report an issue", icon: "shield", screen: "dispute" },
     { label: "Job history", icon: "chart", screen: "history" },
     { label: "Notifications", icon: "bell", screen: "notifications" },
     { label: "Settings", icon: "settings", screen: "settings" },
@@ -78,6 +79,7 @@ export const navigation: Record<Role, { label: string; icon: string; screen: Scr
     { label: "Reviews", icon: "star", screen: "reputation" },
     { label: "Notifications", icon: "bell", screen: "notifications" },
     { label: "Messages", icon: "message", screen: "chat" },
+    { label: "Help & Support", icon: "message", screen: "support" },
     { label: "Settings", icon: "settings", screen: "settings" },
   ],
   admin: [

@@ -5,6 +5,7 @@ import test from "node:test"
 import {
   getAuthenticatedRoute,
   getWorkspaceRoute,
+  navigation,
   workspacePath,
 } from "./access"
 
@@ -66,4 +67,12 @@ test("legacy worker application URLs resolve to the user's normal login destinat
 
     { role: "admin", screen: "overview" },
   )
+})
+
+test("hirers and workers can reach the dedicated support inbox", () => {
+  for (const role of ["consumer", "provider"] as const) {
+    assert.deepEqual(getWorkspaceRoute(`/${role}/support`), { role, screen: "support" })
+    assert.ok(navigation[role].some((item) => item.screen === "support"))
+  }
+  assert.equal(navigation.consumer.find((item) => item.screen === "dispute")?.label, "Report an issue")
 })

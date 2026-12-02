@@ -1443,14 +1443,14 @@ function CustomerDispute({ listingId, onBack }: { listingId: string | null; onBa
     }
   }
   return <div className="content narrow">
-    <PageHeader title={report? "Report submitted" : "Get help with your job"} description={selected? `Job ID ${selected.jobReference} · ${selected.title} · ${selected.counterpart}` : "Choose a job from your history to contact support about it."} />
+    <PageHeader title={report? "Report submitted" : "Report an issue"} description={`${selected ? `Job ID ${selected.jobReference} · ${selected.title} · ${selected.counterpart}. ` : "Choose a job. "}Reports go to Moderation. For general job support, use Help & Support.`} />
     {(error || marketplaceJobsError) && <p className="form-error" role="alert">{error || marketplaceJobsError}</p>}
-    {report? <section className="card"><Badge tone="green">Received</Badge><h2>Your report is in the support queue</h2><p>Job ID: {selected?.jobReference ?? "Unavailable"}</p><p>Report reference: {report.id}</p><p>Status: {report.status.replace(/_/g, " ")}</p><Button onClick={onBack}>Back to job history</Button></section> : <section className="form-card">
+    {report? <section className="card"><Badge tone="green">Received</Badge><h2>Your report is in the Moderation queue</h2><p>Job ID: {selected?.jobReference ?? "Unavailable"}</p><p>Report reference: {report.id}</p><p>Status: {report.status.replace(/_/g, " ")}</p><Button onClick={onBack}>Back to job history</Button></section> : <section className="form-card">
       {loading || marketplaceJobsLoading? <p role="status">Loading your jobs…</p> : <>
         <label>Search jobs by ID or title<input value={jobSearch} onChange={(event) => setJobSearch(event.target.value)} placeholder="For example, OJ-482731" /></label>
         <label>Job<select value={selectedId} onChange={(event) => setSelectedId(event.target.value)}><option value="">Choose a job</option>{filteredJobs.map((item) => <option key={item.id} value={item.id}>{item.jobReference} · {item.title} · {item.status.replace(/_/g, " ")}</option>)}</select></label>
       </>}
-      <label>Issue<select value={reason} onChange={(event) => setReason(event.target.value as typeof reason)}><option value="other">Work quality, missed visit, or other issue</option><option value="unsafe">Safety concern</option><option value="harassment">Harassment</option><option value="fraud">Fraud</option><option value="off_platform_payment">Asked to pay outside OddJobs</option></select></label>
+      <label>Issue<select value={reason} onChange={(event) => setReason(event.target.value as typeof reason)}><option value="other">Other safety or policy concern</option><option value="unsafe">Safety concern</option><option value="harassment">Harassment</option><option value="fraud">Fraud</option><option value="off_platform_payment">Asked to pay outside OddJobs</option></select></label>
       <label>Details<textarea rows={5} maxLength={2000} value={details} onChange={(event) => setDetails(event.target.value)} placeholder="Describe what happened and what help you need." /></label>
       <div className="card-actions"><Button variant="secondary" onClick={onBack}>Cancel</Button><Button disabled={busy || loading || !selected || details.trim().length < 10} onClick={() => void submit()}>{busy? "Submitting…" : "Submit report"}</Button></div>
     </section>}

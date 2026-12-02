@@ -27,6 +27,7 @@ const loadCustomerScreens = () => import("./features/customer/CustomerScreens")
 const loadMarketplaceOperations = () => import("./features/admin/MarketplaceOperations")
 const loadAdminConsole = () => import("./features/admin/AdminConsoleScreens")
 const loadNotifications = () => import("./features/marketplace/Notifications")
+const loadSupportPage = () => import("./features/marketplace/SupportPage")
 const loadProviderScreens = () => import("./features/provider/ProviderScreens")
 const loadPrototypeScreens = () => import("./features/prototype/PrototypeScreens")
 const loadLandingPage = () => import("./features/public/LandingPage")
@@ -40,6 +41,7 @@ const CustomerScreens = lazy(loadCustomerScreens)
 const MarketplaceOperationsPage = lazy(loadMarketplaceOperations)
 const AdminConsoleScreen = lazy(loadAdminConsole)
 const Notifications = lazy(loadNotifications)
+const SupportPage = lazy(loadSupportPage)
 const ProviderScreens = lazy(loadProviderScreens)
 const PrototypeScreens = lazy(loadPrototypeScreens)
 const LandingPage = lazy(loadLandingPage)
@@ -61,6 +63,7 @@ function preloadPage(screen: Screen, role: Role) {
   else if (screen === "search" || (screen === "profile" && role === "consumer")) load = loadProviderDirectory
   else if (screen === "profile" || (role === "consumer" && (customerPage.includes(screen) || screen === "payments" || screen === "analytics" || screen === "training"))) load = loadCustomerScreens
   else if (screen === "notifications") load = loadNotifications
+  else if (screen === "support") load = loadSupportPage
   else if (screen === "operations") load = loadMarketplaceOperations
   else if (role === "admin" && (adminPage.includes(screen) || screen === "payments")) load = loadAdminConsole
   else if (screen === "adminInviteAccept") load = loadAdminConsole
@@ -814,6 +817,8 @@ function AppShell() {
         return <CustomerScreens screen="track" go={go} onOpenProvider={openProvider} />
       case "chat":
         return role === "provider" ? <ProviderScreens screen="chat" go={go} /> : <CustomerScreens screen="chat" go={go} onOpenProvider={openProvider} />
+      case "support":
+        return role === "provider" ? <SupportPage role="provider" /> : <SupportPage role="consumer" />
       case "review":
         return <CustomerScreens screen="review" go={go} onOpenProvider={openProvider} />
       case "dispute":

@@ -6,7 +6,6 @@ const categories: { value: SupportCategory; label: string }[] = [
   { value: "general", label: "General help" },
   { value: "payment", label: "Payment or commission" },
   { value: "work_review", label: "Work review" },
-  { value: "safety", label: "Safety concern" },
   { value: "account", label: "Account or verification" },
   { value: "other", label: "Other" },
 ]
@@ -97,7 +96,7 @@ export function UserSupportInbox({ role }: { role: "consumer" | "provider" }) {
   }
 
   return <section className="card support-user-inbox">
-    <div className="section-heading"><div><span className="eyebrow">Private OddJobs help</span><h2>Support cases</h2><p>Contact the admin team about a specific job. This conversation is separate from your worker or hirer chat.</p></div><Badge>{cases.length}</Badge></div>
+    <div className="section-heading"><div><span className="eyebrow">Private OddJobs help</span><h2>Support cases</h2><p>Contact the admin team about a specific job. This conversation is separate from your worker or hirer chat. {role === "consumer" ? "Use Report an issue for safety, fraud, harassment, or off-platform payment concerns." : "For safety or policy concerns, describe the issue clearly so the admin team can triage it."}</p></div><Badge>{cases.length}</Badge></div>
     {error && <p className="form-error" role="alert">{error}</p>}
     <form className="support-new-case" onSubmit={(event) => void createCase(event)}>
       <h3>Open a support case</h3>
@@ -183,7 +182,7 @@ export function AdminSupportInbox() {
       <td><strong>{item.subject}</strong><small className="caption">{item.caseReference} · {item.category.replaceAll("_", " ")}</small></td>
       <td><Badge tone={item.status === "resolved" ? "green" : item.status === "waiting_on_user" ? "amber" : "slate"}>{statusLabel[item.status]}</Badge></td>
       <td>{new Date(item.updatedAt).toLocaleString()}</td><td><Button variant="secondary" onClick={() => setSelectedId(item.id)}>Review</Button></td>
-    </tr>)}</tbody></table></div> : <EmptyState title="No support cases" detail="New job-linked messages from hirers and workers will appear here." />}
+    </tr>)}</tbody></table></div> : <EmptyState title="No support cases" detail="Cases submitted from Help & Support will appear here. Safety and policy reports are reviewed in Moderation." />}
     <div className="card-actions"><span>{total ? `${offset + 1}–${Math.min(offset + items.length, total)} of ${total}` : "0 cases"}</span><Button variant="secondary" disabled={loading || offset === 0} onClick={() => setOffset((current) => Math.max(0, current - limit))}>Previous</Button><Button variant="secondary" disabled={loading || offset + limit >= total} onClick={() => setOffset((current) => current + limit)}>Next</Button></div>
     {selected && <SupportConversation supportCase={selected} messages={messages} currentUserId={auth.profile?.id} draft={draft} setDraft={setDraft} onSend={() => void reply()} onClose={() => setSelectedId("")} sending={sending} adminMode onStatusChange={(next) => void updateStatus(next)} />}
   </section>
