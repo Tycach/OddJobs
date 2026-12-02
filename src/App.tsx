@@ -787,7 +787,7 @@ function AppShell() {
       case "workspace":
         if (role === "provider") return <ProviderScreens screen="providerHome" go={go} />
         if (role === "admin") return <AdminConsoleScreen screen="overview" />
-        if (role === "support") return <SupportScreens screen="disputes" />
+        if (role === "support") return <PrototypeScreens screen="disputes" />
         if (role === "partner") return <PrototypeScreens screen="programmes" />
         return <CustomerScreens screen="home" go={go} onOpenProvider={openProvider} />
       case "home":

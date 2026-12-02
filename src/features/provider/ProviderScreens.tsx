@@ -1232,6 +1232,7 @@ export type ProviderScreenKey =
   | "feed"
   | "onboarding"
   | "jobDetail"
+  | "providerBids"
   | "management"
   | "wallet"
   | "reputation"
