@@ -12,6 +12,7 @@ import {
   getHiringEligibility,
   HIRER_FREE_JOB_LIMIT,
 } from "./marketplace/hiring-policy.js"
+import type { EmailOutboxEvent } from "./email/types.js"
 
 import type {
   AuthenticatedPrincipal,
@@ -239,6 +240,73 @@ export class PrismaDatabase
 
   async canSaveProfileAvatar(): Promise<boolean> {
     return this.hasAvatarPathColumn()
+  }
+
+  async claimEmailOutboxEvents(limit: number): Promise<EmailOutboxEvent[]> {
+    return this.client.$transaction((transaction) =>
+      transaction.$queryRaw<EmailOutboxEvent[]>`
+        WITH candidates AS (
+          SELECT id
+          FROM public.outbox_events
+          WHERE event_type LIKE 'email.%'
+            AND available_at <= NOW()
+            AND (
+              status = 'pending'
+              OR (status = 'processing' AND lease_expires_at <= NOW())
+            )
+          ORDER BY available_at, created_at, id
+          LIMIT ${limit}
+          FOR UPDATE SKIP LOCKED
+        )
+        UPDATE public.outbox_events AS outbox
+        SET status = 'processing',
+            attempts = outbox.attempts + 1,
+            lease_expires_at = NOW() + INTERVAL '5 minutes'
+        FROM candidates
+        WHERE outbox.id = candidates.id
+        RETURNING
+          outbox.id,
+          outbox.event_type AS "eventType",
+          outbox.recipient_user_id AS "recipientUserId",
+          outbox.payload,
+          outbox.attempts
+      `,
+    )
+  }
+
+  async completeEmailOutboxEvent(id: string): Promise<void> {
+    const result = await this.client.outboxEvent.updateMany({
+      where: { id, status: "processing" },
+      data: {
+        status: "processed",
+        processedAt: new Date(),
+        leaseExpiresAt: null,
+        lastError: null,
+      },
+    })
+    if (result.count !== 1) {
+      throw new Error(`Unable to mark email outbox event ${id} as processed.`)
+    }
+  }
+
+  async failEmailOutboxEvent(input: {
+    id: string
+    errorCode: string
+    availableAt: Date
+    terminal: boolean
+  }): Promise<void> {
+    const result = await this.client.outboxEvent.updateMany({
+      where: { id: input.id, status: "processing" },
+      data: {
+        status: input.terminal ? "failed" : "pending",
+        availableAt: input.availableAt,
+        leaseExpiresAt: null,
+        lastError: input.errorCode,
+      },
+    })
+    if (result.count !== 1) {
+      throw new Error(`Unable to record delivery failure for email outbox event ${input.id}.`)
+    }
   }
 
   private mapServiceListing(listing: {
@@ -954,6 +1022,39 @@ export class PrismaDatabase
 
   async check(): Promise<void> {
     await this.client.$queryRaw`SELECT 1`
+  }
+
+  private async enqueueEmailNotification(
+    transaction: Prisma.TransactionClient,
+    input: {
+      requestId: string
+      eventType: string
+      jobId: string
+      recipientUserId: string
+      subject: string
+      title: string
+      body: string
+    },
+  ): Promise<void> {
+    const eventType = `email.${input.eventType}`
+    const dedupeKey = `${input.requestId}:${eventType}:${input.recipientUserId}`.slice(0, 180)
+    await transaction.outboxEvent.upsert({
+      where: { dedupeKey },
+      create: {
+        eventType,
+        aggregateType: "job",
+        aggregateId: input.jobId,
+        recipientUserId: input.recipientUserId,
+        payload: {
+          subject: input.subject,
+          title: input.title,
+          body: input.body,
+        },
+        requestId: input.requestId,
+        dedupeKey,
+      },
+      update: {},
+    })
   }
 
   private async enqueueMarketplaceEvent(
@@ -3428,6 +3529,8 @@ export class PrismaDatabase
             id: true,
             customerId: true,
             status: true,
+            title: true,
+            publicReference: true,
             requestedFor: true,
             customer: { select: { status: true } },
           },
@@ -3494,6 +3597,17 @@ export class PrismaDatabase
           body: existingQuote ? `${quote.provider.displayName} updated their proposal for your job.` : `${quote.provider.displayName} submitted a proposal for your job.`,
           payload: { amountMinor: input.amountMinor },
         })
+        if (!existingQuote) {
+          await this.enqueueEmailNotification(transaction, {
+            requestId,
+            eventType: "quote.submitted",
+            jobId,
+            recipientUserId: jobRow.customerId,
+            subject: `New proposal for Job ${jobRow.publicReference}`,
+            title: "You have a new proposal",
+            body: `${quote.provider.displayName} submitted a proposal for “${jobRow.title}”. Open OddJobs to review it.`,
+          })
+        }
 
         return this.mapMarketplaceQuote(quote)
       }, { maxWait: 10000, timeout: 20000 })
@@ -3521,7 +3635,7 @@ export class PrismaDatabase
     return this.client.$transaction(async (transaction) => {
       const ownedJob = await transaction.job.findFirst({
         where: { id: jobId, customerId: userId },
-        select: { id: true, title: true },
+        select: { id: true, title: true, publicReference: true },
       })
       if (!ownedJob) return null
 
@@ -3602,6 +3716,15 @@ export class PrismaDatabase
         title: "Your quote was accepted",
         body: "The customer accepted your quote. Review the job before starting work.",
       })
+      await this.enqueueEmailNotification(transaction, {
+        requestId,
+        eventType: "job.awarded",
+        jobId,
+        recipientUserId: acceptedQuote.providerId,
+        subject: `Your quote was accepted for Job ${ownedJob.publicReference}`,
+        title: "You were selected for a job",
+        body: `The hirer selected your quote for “${ownedJob.title}”. Review the agreed details in OddJobs before starting work.`,
+      })
       if (declinedQuotes.length > 0) {
         await transaction.marketplaceActivityEvent.createMany({
           data: declinedQuotes.map((quote) => ({
@@ -3624,6 +3747,15 @@ export class PrismaDatabase
             title: "Your bid wasn’t selected",
             body: `The hirer chose another proposal for “${ownedJob.title}”. You can still review your bid under My bids → Not selected.`,
             payload: { reason: "Another quote was accepted." },
+          })
+          await this.enqueueEmailNotification(transaction, {
+            requestId,
+            eventType: "quote.declined",
+            jobId,
+            recipientUserId: quote.providerId,
+            subject: `Your proposal was not selected for Job ${ownedJob.publicReference}`,
+            title: "The hirer chose another proposal",
+            body: `The hirer chose another proposal for “${ownedJob.title}”. You can review your bid under My bids in OddJobs.`,
           })
         }
       }
@@ -3783,6 +3915,15 @@ export class PrismaDatabase
           body,
           payload: { from: expectedStatus.toLowerCase(), to: nextStatus.toLowerCase() },
         })
+        await this.enqueueEmailNotification(transaction, {
+          requestId,
+          eventType,
+          jobId,
+          recipientUserId,
+          subject: `${title}: Job ${job.publicReference}`,
+          title,
+          body: `${body} Job: ${job.title} (${job.publicReference}).`,
+        })
       }
 
       return transaction.job.findUnique({
@@ -3877,7 +4018,7 @@ export class PrismaDatabase
 
   async reportJobPayment(userId: string, jobId: string, method: JobPaymentMethod, requestId: string): Promise<JobPaymentRecord | null> {
     return this.client.$transaction(async (transaction) => {
-      const job = await transaction.job.findFirst({ where: { id: jobId, customerId: userId, status: "COMPLETED" }, select: { id: true } })
+      const job = await transaction.job.findFirst({ where: { id: jobId, customerId: userId, status: "COMPLETED" }, select: { id: true, title: true, publicReference: true } })
       if (!job) return null
       const payment = await transaction.jobPayment.findUnique({ where: { jobId } })
       if (!payment) return null
@@ -3893,6 +4034,15 @@ export class PrismaDatabase
         data: { status: "REPORTED", method: method.toUpperCase() as "CASH" | "MANUAL_TRANSFER", reportedByUserId: userId, reportedAt: new Date() },
       })
       await transaction.jobPaymentEvent.create({ data: { paymentId: payment.id, actorId: userId, action: "payment.reported", metadata: { method }, requestId } })
+      await this.enqueueEmailNotification(transaction, {
+        requestId,
+        eventType: "payment.reported",
+        jobId,
+        recipientUserId: payment.providerId,
+        subject: `Payment confirmation needed for Job ${job.publicReference}`,
+        title: "The hirer reported a payment",
+        body: `The hirer reported a ${method === "cash" ? "cash" : "manual transfer"} for “${job.title}” (${job.publicReference}). Sign in to confirm or dispute the report. OddJobs does not process or transfer these funds.`,
+      })
       const hydrated = await transaction.jobPayment.findUnique({ where: { id: updated.id }, include: jobPaymentRelations })
       return hydrated ? mapJobPayment(hydrated) : null
     })
@@ -3986,7 +4136,10 @@ export class PrismaDatabase
 
   async confirmJobPayment(userId: string, jobId: string, requestId: string): Promise<JobPaymentRecord | null> {
     return this.client.$transaction(async (transaction) => {
-      const payment = await transaction.jobPayment.findUnique({ where: { jobId } })
+      const payment = await transaction.jobPayment.findUnique({
+        where: { jobId },
+        include: { job: { select: { title: true, publicReference: true } } },
+      })
       if (!payment || payment.providerId !== userId) return null
       if (payment.status === "PAID" && payment.confirmedByUserId === userId) {
         const current = await transaction.jobPayment.findUnique({ where: { id: payment.id }, include: jobPaymentRelations })
@@ -4006,6 +4159,24 @@ export class PrismaDatabase
         body: `Your OddJobs fee of ${new Intl.NumberFormat("en-KE", { style: "currency", currency: payment.currency.trim() }).format(Number(payment.commissionAmountMinor) / 100)} is due by ${platformFeeDueAt.toLocaleString("en-KE", { dateStyle: "medium", timeStyle: "short", timeZone: "Africa/Nairobi" })}. Report the payment reference in your payment history.`,
         payload: { paymentId: payment.id, amountMinor: Number(payment.commissionAmountMinor), dueAt: platformFeeDueAt.toISOString() },
       })
+      const commissionAmount = new Intl.NumberFormat("en-KE", {
+        style: "currency",
+        currency: payment.currency.trim(),
+      }).format(Number(payment.commissionAmountMinor) / 100)
+      const commissionDue = platformFeeDueAt.toLocaleString("en-KE", {
+        dateStyle: "medium",
+        timeStyle: "short",
+        timeZone: "Africa/Nairobi",
+      })
+      await this.enqueueEmailNotification(transaction, {
+        requestId,
+        eventType: "payment.confirmed",
+        jobId,
+        recipientUserId: payment.customerId,
+        subject: `Payment confirmation for Job ${payment.job.publicReference}`,
+        title: "The provider confirmed receiving payment",
+        body: `The provider confirmed receiving the job payment for “${payment.job.title}”. This records your manual payment; OddJobs did not process or transfer the funds. Your OddJobs fee of ${commissionAmount} is due by ${commissionDue}.`,
+      })
       const hydrated = await transaction.jobPayment.findUnique({ where: { id: updated.id }, include: jobPaymentRelations })
       return hydrated ? mapJobPayment(hydrated) : null
     })
@@ -4013,11 +4184,24 @@ export class PrismaDatabase
 
   async disputeJobPayment(userId: string, jobId: string, reason: string, requestId: string): Promise<JobPaymentRecord | null> {
     return this.client.$transaction(async (transaction) => {
-      const payment = await transaction.jobPayment.findUnique({ where: { jobId } })
+      const payment = await transaction.jobPayment.findUnique({
+        where: { jobId },
+        include: { job: { select: { title: true, publicReference: true } } },
+      })
       if (!payment || ![payment.customerId, payment.providerId].includes(userId)) return null
       if (payment.status !== "REPORTED") throw new MarketplaceConflictError("Only a reported payment can be disputed.")
       const updated = await transaction.jobPayment.update({ where: { id: payment.id }, data: { status: "DISPUTED", disputeReason: reason.trim() } })
       await transaction.jobPaymentEvent.create({ data: { paymentId: payment.id, actorId: userId, action: "payment.disputed", metadata: { reason: reason.trim() }, requestId } })
+      const otherParticipantId = userId === payment.customerId ? payment.providerId : payment.customerId
+      await this.enqueueEmailNotification(transaction, {
+        requestId,
+        eventType: "payment.disputed",
+        jobId,
+        recipientUserId: otherParticipantId,
+        subject: `Payment disputed for Job ${payment.job.publicReference}`,
+        title: "A payment was disputed",
+        body: `A participant disputed the reported payment for “${payment.job.title}” (${payment.job.publicReference}). Sign in to OddJobs to review the case. No payment action has been processed by OddJobs.`,
+      })
       const hydrated = await transaction.jobPayment.findUnique({ where: { id: updated.id }, include: jobPaymentRelations })
       return hydrated ? mapJobPayment(hydrated) : null
     })
@@ -4077,7 +4261,10 @@ export class PrismaDatabase
 
   async resolveAdminJobPayment(input: { actorUserId: string; paymentId: string; resolution: "paid" | "refunded"; reason: string; requestId: string }): Promise<JobPaymentRecord | null> {
     return this.client.$transaction(async (transaction) => {
-      const payment = await transaction.jobPayment.findFirst({ where: { id: input.paymentId, status: "DISPUTED" } })
+      const payment = await transaction.jobPayment.findFirst({
+        where: { id: input.paymentId, status: "DISPUTED" },
+        include: { job: { select: { title: true, publicReference: true } } },
+      })
       if (!payment) return null
       const now = new Date()
       const updated = await transaction.jobPayment.update({ where: { id: payment.id }, data: {
@@ -4087,6 +4274,23 @@ export class PrismaDatabase
       } })
       await transaction.jobPaymentEvent.create({ data: { paymentId: payment.id, actorId: input.actorUserId, action: `payment.${input.resolution}`, metadata: { reason: input.reason.trim() }, requestId: input.requestId } })
       await transaction.adminAuditEvent.create({ data: { actorUserId: input.actorUserId, action: `admin.payment.${input.resolution}`, targetType: "job_payment", targetId: payment.id, metadata: { jobId: payment.jobId, reason: input.reason.trim() }, requestId: input.requestId } })
+      const resolutionTitle = input.resolution === "paid"
+        ? "The payment was marked as paid"
+        : "The payment was marked as refunded"
+      const resolutionBody = input.resolution === "paid"
+        ? `OddJobs reviewed the disputed payment for “${payment.job.title}” (${payment.job.publicReference}) and marked it paid. This records a payment between the hirer and worker; OddJobs did not process or transfer the funds.`
+        : `OddJobs reviewed the disputed payment for “${payment.job.title}” (${payment.job.publicReference}) and marked it refunded. Check your OddJobs payment history for the outcome.`
+      for (const recipientUserId of new Set([payment.customerId, payment.providerId])) {
+        await this.enqueueEmailNotification(transaction, {
+          requestId: input.requestId,
+          eventType: "payment.resolved",
+          jobId: payment.jobId,
+          recipientUserId,
+          subject: `Payment dispute outcome for Job ${payment.job.publicReference}`,
+          title: resolutionTitle,
+          body: resolutionBody,
+        })
+      }
       const hydrated = await transaction.jobPayment.findUnique({ where: { id: updated.id }, include: jobPaymentRelations })
       return hydrated ? mapJobPayment(hydrated) : null
     })
@@ -4094,17 +4298,27 @@ export class PrismaDatabase
 
   async recordAdminPlatformFeeReceipt(input: { actorUserId: string; paymentId: string; receiptReference: string; requestId: string }): Promise<JobPaymentRecord | null> {
     return this.client.$transaction(async (transaction) => {
-      const payment = await transaction.jobPayment.findFirst({ where: { id: input.paymentId, platformFeeStatus: "REPORTED" }, include: { job: { select: { publicReference: true } } } })
+      const payment = await transaction.jobPayment.findFirst({ where: { id: input.paymentId, platformFeeStatus: "REPORTED" }, include: { job: { select: { title: true, publicReference: true } } } })
       if (!payment) return null
       const receivedAt = new Date()
       const updated = await transaction.jobPayment.update({ where: { id: payment.id }, data: { platformFeeStatus: "RECEIVED", platformFeeReceivedAt: receivedAt, platformFeeReceiptReference: input.receiptReference.trim(), platformFeeCorrectionReason: null } })
       await transaction.jobPaymentEvent.create({ data: { paymentId: payment.id, actorId: input.actorUserId, action: "platform_fee.received", metadata: { receiptReference: input.receiptReference.trim(), amountMinor: Number(payment.commissionAmountMinor) }, requestId: input.requestId } })
       await transaction.adminAuditEvent.create({ data: { actorUserId: input.actorUserId, action: "admin.platform_fee.received", targetType: "job_payment", targetId: payment.id, metadata: { receiptReference: input.receiptReference.trim(), amountMinor: Number(payment.commissionAmountMinor) }, requestId: input.requestId } })
+      const commissionVerifiedBody = `Your OddJobs commission of ${new Intl.NumberFormat("en-KE", { style: "currency", currency: payment.currency.trim() }).format(Number(payment.commissionAmountMinor) / 100)} for Job ${payment.job.publicReference} (“${payment.job.title}”) has been verified.`
       await transaction.marketplaceNotification.create({ data: {
         userId: payment.customerId, type: "payment.platform_fee_verified", title: "OddJobs commission verified",
-        body: `Your OddJobs commission of ${new Intl.NumberFormat("en-KE", { style: "currency", currency: payment.currency.trim() }).format(Number(payment.commissionAmountMinor) / 100)} for Job ${payment.job.publicReference} has been verified.`,
+        body: commissionVerifiedBody,
         jobId: payment.jobId, dedupeKey: `commission-verified:${payment.id}`.slice(0, 180),
       } })
+      await this.enqueueEmailNotification(transaction, {
+        requestId: input.requestId,
+        eventType: "payment.platform_fee_verified",
+        jobId: payment.jobId,
+        recipientUserId: payment.customerId,
+        subject: `OddJobs commission verified for Job ${payment.job.publicReference}`,
+        title: "Your OddJobs commission was verified",
+        body: commissionVerifiedBody,
+      })
       const overdue = await transaction.jobPayment.count({ where: { customerId: payment.customerId, status: "PAID", platformFeeStatus: { in: ["DUE", "NEEDS_CORRECTION"] }, platformFeeDueAt: { lte: new Date() } } })
       if (overdue === 0) {
         const restriction = await transaction.accountRestriction.findFirst({ where: { userId: payment.customerId, type: "COMMISSION", releasedAt: null } })
@@ -4113,6 +4327,15 @@ export class PrismaDatabase
           await transaction.accountRestriction.update({ where: { id: restriction.id }, data: { releasedAt: now, releasedByUserId: input.actorUserId, releaseReason: "Automatically released after all overdue commissions were verified." } })
           await transaction.adminAuditEvent.create({ data: { actorUserId: input.actorUserId, action: "admin.commission.restriction_auto_released", targetType: "user", targetId: payment.customerId, metadata: { reason: "All overdue commissions verified." }, requestId: input.requestId } })
           await transaction.marketplaceNotification.create({ data: { userId: payment.customerId, type: "account_restriction_released", title: "Hiring access restored", body: "Your overdue OddJobs commissions have been verified. You can post and hire for new jobs again.", dedupeKey: `commission-release-${restriction.id}` } })
+          await this.enqueueEmailNotification(transaction, {
+            requestId: input.requestId,
+            eventType: "account.hiring_access_restored",
+            jobId: payment.jobId,
+            recipientUserId: payment.customerId,
+            subject: "Your OddJobs hiring access is restored",
+            title: "Hiring access restored",
+            body: "Your overdue OddJobs commissions have been verified. You can post and hire for new jobs again.",
+          })
         }
       }
       const hydrated = await transaction.jobPayment.findUnique({ where: { id: updated.id }, include: jobPaymentRelations })

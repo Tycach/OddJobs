@@ -1,6 +1,15 @@
 import "dotenv/config"
 import { z } from "zod"
 
+const optionalNonEmptyString = z.preprocess(
+  (value) => typeof value === "string" && value.trim() === "" ? undefined : value,
+  z.string().trim().min(1).optional(),
+)
+const optionalEmailAddress = z.preprocess(
+  (value) => typeof value === "string" && value.trim() === "" ? undefined : value,
+  z.string().trim().email().optional(),
+)
+
 const EnvironmentSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   HOST: z.string().min(1).optional(),
@@ -16,6 +25,10 @@ const EnvironmentSchema = z.object({
   SUPABASE_PUBLISHABLE_KEY: z.string().min(1).optional(),
   SUPABASE_ANON_KEY: z.string().min(1).optional(),
   SUPABASE_SECRET_KEY: z.string().min(1).optional(),
+  SUPABASE_AUTH_EMAIL_HOOK_SECRET: optionalNonEmptyString,
+  RESEND_API_KEY: optionalNonEmptyString,
+  EMAIL_FROM: optionalNonEmptyString,
+  EMAIL_REPLY_TO: optionalEmailAddress,
 }).superRefine((config, context) => {
   const hasAuthKey = Boolean(
     config.SUPABASE_PUBLISHABLE_KEY || config.SUPABASE_ANON_KEY,
@@ -24,6 +37,27 @@ const EnvironmentSchema = z.object({
     context.addIssue({
       code: "custom",
       message: "SUPABASE_URL and a Supabase publishable/anon key must be configured together.",
+    })
+  }
+  if (Boolean(config.RESEND_API_KEY) !== Boolean(config.EMAIL_FROM)) {
+    context.addIssue({
+      code: "custom",
+      message: "RESEND_API_KEY and EMAIL_FROM must be configured together.",
+    })
+  }
+  if (
+    config.RESEND_API_KEY &&
+    (!config.SUPABASE_URL || !config.SUPABASE_SECRET_KEY)
+  ) {
+    context.addIssue({
+      code: "custom",
+      message: "Transactional email delivery requires SUPABASE_URL and SUPABASE_SECRET_KEY to resolve verified recipient addresses.",
+    })
+  }
+  if (config.SUPABASE_AUTH_EMAIL_HOOK_SECRET && !config.RESEND_API_KEY) {
+    context.addIssue({
+      code: "custom",
+      message: "SUPABASE_AUTH_EMAIL_HOOK_SECRET requires RESEND_API_KEY and EMAIL_FROM.",
     })
   }
 })
@@ -40,6 +74,10 @@ export type AppConfig = {
   supabaseUrl?: string
   supabaseApiKey?: string
   supabaseSecretKey?: string
+  supabaseAuthEmailHookSecret?: string
+  resendApiKey?: string
+  emailFrom?: string
+  emailReplyTo?: string
 }
 
 export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -89,6 +127,16 @@ export function loadConfig(environment: NodeJS.ProcessEnv = process.env): AppCon
     ...(supabaseApiKey ? { supabaseApiKey } : {}),
     ...(parsed.data.SUPABASE_SECRET_KEY
       ? { supabaseSecretKey: parsed.data.SUPABASE_SECRET_KEY }
+      : {}),
+    ...(parsed.data.SUPABASE_AUTH_EMAIL_HOOK_SECRET
+      ? { supabaseAuthEmailHookSecret: parsed.data.SUPABASE_AUTH_EMAIL_HOOK_SECRET }
+      : {}),
+    ...(parsed.data.RESEND_API_KEY
+      ? { resendApiKey: parsed.data.RESEND_API_KEY }
+      : {}),
+    ...(parsed.data.EMAIL_FROM ? { emailFrom: parsed.data.EMAIL_FROM } : {}),
+    ...(parsed.data.EMAIL_REPLY_TO
+      ? { emailReplyTo: parsed.data.EMAIL_REPLY_TO }
       : {}),
   }
 }

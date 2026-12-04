@@ -783,6 +783,21 @@ function AppShell() {
     )
   }
 
+  if (auth.profileNameRequired) {
+    return (
+      <DemoContext.Provider value={{ store, updateStore }}>
+        <AuthExperience
+          initialRole="consumer"
+          initialStage="profileCompletion"
+          chooseWorkspace={chooseWorkspace}
+          goHome={goWelcome}
+          createAccount={openSignup}
+          goToLogin={openLogin}
+        />
+      </DemoContext.Provider>
+    )
+  }
+
   const renderScreen = () => {
     switch (screen) {
       case "welcome":

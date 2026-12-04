@@ -1,10 +1,15 @@
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { getHeapStatistics } from "node:v8"
+import { createClient } from "@supabase/supabase-js"
 import { buildApp } from "./app.js"
 import { SupabaseTokenVerifier } from "./auth/supabase-verifier.js"
 import { loadConfig } from "./config.js"
 import { PrismaDatabase } from "./database.js"
+import { registerSupabaseAuthEmailHook } from "./email/auth-email-hook.js"
+import { EmailOutboxWorker } from "./email/outbox-worker.js"
+import { ResendEmailSender } from "./email/resend-sender.js"
+import { SupabaseEmailRecipientResolver } from "./email/supabase-recipient-resolver.js"
 
 export async function startServer(): Promise<void> {
   const config = loadConfig()
@@ -23,6 +28,30 @@ export async function startServer(): Promise<void> {
     adminStore: database,
     marketplaceStore: database,
   })
+  const emailSender =
+    config.resendApiKey && config.emailFrom
+      ? new ResendEmailSender(
+          config.resendApiKey,
+          config.emailFrom,
+          config.emailReplyTo,
+        )
+      : null
+  if (
+    config.supabaseAuthEmailHookSecret &&
+    config.supabaseUrl &&
+    emailSender
+  ) {
+    await registerSupabaseAuthEmailHook(app, {
+      hookSecret: config.supabaseAuthEmailHookSecret,
+      supabaseUrl: config.supabaseUrl,
+      webOrigin: config.webOrigin,
+      sender: emailSender,
+    })
+    app.log.info(
+      { path: "/v1/hooks/supabase/auth-email" },
+      "Supabase Auth Send Email Hook endpoint registered",
+    )
+  }
 
   try {
     await app.listen({ host: config.host, port: config.port })
@@ -49,6 +78,49 @@ export async function startServer(): Promise<void> {
   }
   void runReminders()
   const reminderTimer = database ? setInterval(() => void runReminders(), 15 * 60 * 1000) : null
+
+  let emailTimer: NodeJS.Timeout | null = null
+  if (
+    database &&
+    emailSender &&
+    config.supabaseUrl &&
+    config.supabaseSecretKey
+  ) {
+    const supabaseAdmin = createClient(config.supabaseUrl, config.supabaseSecretKey, {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+        detectSessionInUrl: false,
+      },
+    })
+    const emailWorker = new EmailOutboxWorker(
+      database,
+      new SupabaseEmailRecipientResolver(supabaseAdmin),
+      emailSender,
+      config.webOrigin,
+      (failure) => app.log.error(failure, "Transactional email delivery failed"),
+    )
+    let emailRunActive = false
+    const runEmailOutbox = async () => {
+      if (emailRunActive) return
+      emailRunActive = true
+      try {
+        const result = await emailWorker.runOnce()
+        if (result.sent || result.failed) {
+          app.log.info(result, "Transactional email outbox processed")
+        }
+      } catch (error) {
+        app.log.error(error, "Unable to process transactional email outbox")
+      } finally {
+        emailRunActive = false
+      }
+    }
+    void runEmailOutbox()
+    emailTimer = setInterval(() => void runEmailOutbox(), 10_000)
+    emailTimer.unref()
+  } else if (database) {
+    app.log.info("Transactional email delivery is disabled; email events remain queued")
+  }
 
   let monitoringRunActive = false
   const runMonitoringCheck = async () => {
@@ -92,6 +164,7 @@ export async function startServer(): Promise<void> {
     app.log.info({ signal }, "Shutting down OddJobs API")
     if (reminderTimer) clearInterval(reminderTimer)
     if (monitoringTimer) clearInterval(monitoringTimer)
+    if (emailTimer) clearInterval(emailTimer)
     await app.close()
   }
 

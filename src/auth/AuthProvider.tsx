@@ -14,6 +14,7 @@ import {
 } from "@supabase/supabase-js"
 
 import { POLICY_VERSIONS } from "./TermsDialog"
+import { requiresProfileNameCompletion } from "./profileCompletion"
 
 export type AuthMethod = "phone" | "email"
 
@@ -590,6 +591,8 @@ type AuthContextValue = {
 
   policyConsentRequired: boolean
 
+  profileNameRequired: boolean
+
   setRememberMe: (remember: boolean) => void
 
   acceptCurrentPolicies: () => Promise<void>
@@ -1113,12 +1116,17 @@ async function postPolicyConsent(
 
 async function fetchProfile(
   session: Session,
-): Promise<{ profile: AuthProfile; policyConsentRequired: boolean }> {
+): Promise<{
+  profile: AuthProfile
+  policyConsentRequired: boolean
+  profileNameRequired: boolean
+}> {
   const headers = { Authorization: `Bearer ${session.access_token}` }
 
   let response = await fetchAccountRequest(`${apiUrl}/v1/me`, { headers })
+  const profileWasCreated = response.status === 404
 
-  if (response.status === 404) {
+  if (profileWasCreated) {
     response = await fetchAccountRequest(`${apiUrl}/v1/me/bootstrap`, {
       method: "POST",
 
@@ -1139,6 +1147,10 @@ async function fetchProfile(
   const profile = (await response.json()) as AuthProfile
 
   const metadata = session.user.user_metadata
+  const profileNameRequired = requiresProfileNameCompletion(
+    profileWasCreated,
+    metadata?.full_name,
+  )
 
   const termsVersion = metadata?.oddjobs_terms_version
 
@@ -1158,7 +1170,7 @@ async function fetchProfile(
     )
   }
 
-  return { profile, policyConsentRequired }
+  return { profile, policyConsentRequired, profileNameRequired }
 }
 
 async function adminRequest(
@@ -1352,6 +1364,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const [policyConsentRequired, setPolicyConsentRequired] = useState(false)
 
+  const [profileNameRequired, setProfileNameRequired] = useState(false)
+
   useEffect(() => {
     if (!supabase) return
 
@@ -1366,6 +1380,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setAuthenticatedUserId(null)
 
         setPolicyConsentRequired(false)
+
+        setProfileNameRequired(false)
 
         setProfile(null)
 
@@ -1389,6 +1405,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           setProfile(result.profile)
 
           setPolicyConsentRequired(result.policyConsentRequired)
+
+          setProfileNameRequired(result.profileNameRequired)
         }
       } catch (error) {
         console.error(
@@ -1503,6 +1521,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!data.session) {
       setProfile(null)
       setPolicyConsentRequired(false)
+      setProfileNameRequired(false)
       return null
     }
 
@@ -1511,6 +1530,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const result = await withTimeout(fetchProfile(data.session), 20000)
       setProfile(result.profile)
       setPolicyConsentRequired(result.policyConsentRequired)
+      setProfileNameRequired(result.profileNameRequired)
       return result.profile
     } finally {
       setLoading(false)
@@ -1941,6 +1961,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const updated = await response.json() as AuthProfile
     setProfile(updated)
+    setProfileNameRequired(false)
     return updated
   }, [])
 
@@ -2691,6 +2712,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 
         policyConsentRequired,
+
+        profileNameRequired,
 
         setRememberMe: (remember) => {
           rememberSessionState.current = remember

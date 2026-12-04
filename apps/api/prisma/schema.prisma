@@ -913,6 +913,7 @@ model OutboxEvent {
   status          String    @default("pending") @db.VarChar(20)
   attempts        Int       @default(0)
   availableAt     DateTime  @default(now()) @map("available_at") @db.Timestamptz(3)
+  leaseExpiresAt  DateTime? @map("lease_expires_at") @db.Timestamptz(3)
   processedAt     DateTime? @map("processed_at") @db.Timestamptz(3)
   lastError       String?   @map("last_error") @db.VarChar(1000)
   createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)

@@ -17,6 +17,7 @@ type AuthStage =
   | "recoveryDone"
   | "signupSent"
   | "policyConsent"
+  | "profileCompletion"
 
 type SignupIntent = "customer" | "supplier"
 
@@ -430,6 +431,26 @@ export default function AuthExperience({
     }
   }
 
+  const completeProfileName = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+
+    const displayName = name.trim()
+    if (!displayName) {
+      setError("Enter the name you’d like us to use.")
+      return
+    }
+
+    setError("")
+    setBusy(true)
+    try {
+      await auth.updateProfile(displayName)
+    } catch (caught) {
+      setError(getErrorMessage(caught))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   const sendOtp = async () => {
     const contact = identify(identifier)
 
@@ -722,6 +743,41 @@ export default function AuthExperience({
                 </div>
                 <button className="auth-submit" disabled={busy || !termsAccepted}>
                   {busy ? "Saving acceptance..." : "Accept and continue"}
+                </button>
+              </form>
+              <button
+                type="button"
+                className="auth-otp-link"
+                onClick={() => void handlePolicySignOut()}
+                disabled={busy}
+              >
+                Sign out instead
+              </button>
+            </>
+          )}
+
+          {stage === "profileCompletion" && (
+            <>
+              <p className="auth-accent-line" />
+              <h1>What should we call you?</h1>
+              <p className="auth-subtitle">
+                Your sign-in provider didn’t share your name. Add a display
+                name to finish setting up your OddJobs account.
+              </p>
+              <form className="auth-form" onSubmit={completeProfileName}>
+                <label className="auth-field">
+                  <span>Display name</span>
+                  <input
+                    value={name}
+                    onChange={(event) => setName(event.target.value)}
+                    autoComplete="name"
+                    maxLength={120}
+                    required
+                    autoFocus
+                  />
+                </label>
+                <button className="auth-submit" disabled={busy}>
+                  {busy ? "Saving..." : "Save and continue"}
                 </button>
               </form>
               <button
