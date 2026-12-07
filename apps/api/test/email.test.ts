@@ -336,8 +336,10 @@ test("transactional email settings require a sender and server-side recipient lo
   assert.equal(configured.supabaseAuthEmailHookSecret, AUTH_HOOK_SECRET)
 })
 
-test("Supabase password recovery uses the signed token hash and configured app redirect", async () => {
-  const rawBody = createAuthHookPayload("recovery")
+test("Supabase Auth confirmation preserves its requested app redirect", async () => {
+  const rawBody = createAuthHookPayload("signup", {
+    emailData: { redirect_to: "https://oddjobs.example/signup/worker" },
+  })
   const headers = signedAuthHookHeaders(rawBody)
   const sent: EmailMessage[] = []
 
@@ -356,10 +358,37 @@ test("Supabase password recovery uses the signed token hash and configured app r
 
   assert.equal(sent.length, 1)
   assert.equal(sent[0]?.to, "member@example.com")
-  assert.equal(sent[0]?.subject, "Reset your OddJobs password")
+  assert.equal(sent[0]?.subject, "Confirm your OddJobs account")
   assert.ok(sent[0]?.html.includes("token=abcdef0123456789abcdef0123456789"))
   assert.ok(
-    sent[0]?.html.includes("redirect_to=https%3A%2F%2Foddjobs.example%2F"),
+    sent[0]?.html.includes("redirect_to=https%3A%2F%2Foddjobs.example%2Fsignup%2Fworker"),
+  )
+})
+
+test("Supabase password recovery preserves its requested app redirect", async () => {
+  const rawBody = createAuthHookPayload("recovery", {
+    emailData: { redirect_to: "https://oddjobs.example/login?recovery=true" },
+  })
+  const sent: EmailMessage[] = []
+
+  await sendSupabaseAuthEmailHook({
+    rawBody,
+    headers: signedAuthHookHeaders(rawBody),
+    hookSecret: AUTH_HOOK_SECRET,
+    supabaseUrl: "https://example.supabase.co",
+    webOrigin: "https://oddjobs.example",
+    sender: {
+      async send(message) {
+        sent.push(message)
+      },
+    },
+  })
+
+  assert.equal(sent.length, 1)
+  assert.equal(sent[0]?.subject, "Reset your OddJobs password")
+  assert.ok(sent[0]?.html.includes("type=recovery"))
+  assert.ok(
+    sent[0]?.html.includes("redirect_to=https%3A%2F%2Foddjobs.example%2Flogin%3Frecovery%3Dtrue"),
   )
 })
 

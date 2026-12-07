@@ -514,14 +514,37 @@ function AppShell() {
     window.scrollTo({ top: 0, behavior: "smooth" })
   }
   const openSignup = (audience: "consumer" | "provider") => {
-    if (auth.profile) {
-      if (audience === "provider" && !authenticatedRoles.includes("provider") && authenticatedRoles.includes("consumer") && !authenticatedRoles.includes("admin")) {
-        const nextRoute: WorkspaceRoute = { role: "consumer", screen: "providerApply" }
+    if (
+      auth.profile &&
+      audience === "provider" &&
+      authenticatedRoles.includes("consumer") &&
+      !authenticatedRoles.includes("provider") &&
+      !authenticatedRoles.includes("admin")
+    ) {
+      void (async () => {
+        try {
+          await auth.signOut()
+          await auth.refreshProfile()
+        } catch (error) {
+          console.error("Unable to sign out before opening separate worker registration.", error)
+          const currentRole = authenticatedRoles[0] ?? "consumer"
+          const currentRoute = { role: currentRole, screen: roleHomes[currentRole] }
+          window.history.replaceState(null, "", workspacePath(currentRoute))
+          setRoute(currentRoute)
+          setRouteNotice(error instanceof Error ? error.message : "Sign out of your hirer account before creating a separate worker account.")
+          return
+        }
+
+        const nextRoute: WorkspaceRoute = { role: "provider", screen: "signupWorker" }
         window.history.pushState(null, "", workspacePath(nextRoute))
         setRoute(nextRoute)
         setRouteNotice("")
-        return
-      }
+        setMobileMenuOpen(false)
+        window.scrollTo({ top: 0, behavior: "smooth" })
+      })()
+      return
+    }
+    if (auth.profile) {
       if (authenticatedRoles.includes(audience)) {
         navigate(audience, roleHomes[audience])
         return
@@ -976,8 +999,16 @@ function AppShell() {
           <ProviderApplicationScreen
             onComplete={() => {
               void auth.refreshProfile().then((profile) => {
-                if (profile?.roles.includes("provider")) navigate("provider", "feed")
-                else setRouteNotice("Your worker access could not be confirmed. Please try again or contact support.")
+                if (!profile?.roles.includes("provider")) {
+                  setRouteNotice("Your worker access could not be confirmed. Please try again or contact support.")
+                  return
+                }
+                const nextRoute: WorkspaceRoute = { role: "provider", screen: "feed" }
+                window.history.pushState(null, "", workspacePath(nextRoute))
+                setRoute(nextRoute)
+                setRouteNotice("")
+                setMobileMenuOpen(false)
+                window.scrollTo({ top: 0, behavior: "smooth" })
               }).catch((error: unknown) => {
                 setRouteNotice(error instanceof Error ? error.message : "Your worker access could not be confirmed. Please try again.")
               })

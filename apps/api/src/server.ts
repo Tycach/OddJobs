@@ -101,16 +101,37 @@ export async function startServer(): Promise<void> {
       (failure) => app.log.error(failure, "Transactional email delivery failed"),
     )
     let emailRunActive = false
+    let emailOutboxSchemaAvailable = false
+    let emailMigrationWarningShown = false
+    let nextEmailRunAt = 0
     const runEmailOutbox = async () => {
-      if (emailRunActive) return
+      if (emailRunActive || Date.now() < nextEmailRunAt) return
       emailRunActive = true
       try {
+        if (!emailOutboxSchemaAvailable) {
+          emailOutboxSchemaAvailable = await database.hasEmailOutboxLeaseColumn()
+          if (!emailOutboxSchemaAvailable) {
+            if (!emailMigrationWarningShown) {
+              app.log.warn(
+                { migration: "20261204120000_email_outbox_leases" },
+                "Transactional email delivery is paused until its database migration is applied",
+              )
+              emailMigrationWarningShown = true
+            }
+            nextEmailRunAt = Date.now() + 60_000
+            return
+          }
+          app.log.info("Transactional email database schema is ready")
+        }
         const result = await emailWorker.runOnce()
+        nextEmailRunAt = 0
         if (result.sent || result.failed) {
           app.log.info(result, "Transactional email outbox processed")
         }
       } catch (error) {
-        app.log.error(error, "Unable to process transactional email outbox")
+        emailOutboxSchemaAvailable = false
+        nextEmailRunAt = Date.now() + 60_000
+        app.log.error(error, "Unable to process transactional email outbox; retrying shortly")
       } finally {
         emailRunActive = false
       }

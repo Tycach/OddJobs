@@ -95,6 +95,14 @@ function calculateDistanceKm(origin: { latitude: number; longitude: number }, de
   return 6371 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a))
 }
 
+function isTransientDatabaseConnectionError(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false
+  const code = "code" in error && typeof error.code === "string" ? error.code : ""
+  const message = error instanceof Error ? error.message : ""
+  return ["P1001", "P1017", "P2024", "P2028"].includes(code)
+    || /server has closed the connection|connection terminated|connection timeout/i.test(message)
+}
+
 const verificationStatusToDatabase = {
   not_started: "NOT_STARTED",
 
@@ -218,9 +226,13 @@ export class PrismaDatabase
 
       max: poolMax,
 
-      connectionTimeoutMillis: 3000,
+      connectionTimeoutMillis: 10000,
 
       idleTimeoutMillis: 30000,
+
+      keepAlive: true,
+
+      keepAliveInitialDelayMillis: 10000,
     })
 
     this.client = new PrismaClient({ adapter })
@@ -228,12 +240,19 @@ export class PrismaDatabase
 
   private hasAvatarPathColumn(): Promise<boolean> {
     if (!this.avatarPathColumnAvailable) {
-      this.avatarPathColumnAvailable = this.client.$queryRaw<{ column_exists: boolean }[]>`
+      let availability: Promise<boolean>
+      availability = this.client.$queryRaw<{ column_exists: boolean }[]>`
         SELECT EXISTS (
           SELECT 1 FROM information_schema.columns
           WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'avatar_path'
         ) AS column_exists
-      `.then((rows) => rows[0]?.column_exists ?? false)
+      `.then((rows) => rows[0]?.column_exists ?? false).catch((error: unknown) => {
+        if (this.avatarPathColumnAvailable === availability) {
+          this.avatarPathColumnAvailable = null
+        }
+        throw error
+      })
+      this.avatarPathColumnAvailable = availability
     }
     return this.avatarPathColumnAvailable
   }
@@ -1024,6 +1043,19 @@ export class PrismaDatabase
     await this.client.$queryRaw`SELECT 1`
   }
 
+  async hasEmailOutboxLeaseColumn(): Promise<boolean> {
+    const result = await this.client.$queryRaw<{ available: boolean }[]>`
+      SELECT EXISTS (
+        SELECT 1
+        FROM information_schema.columns
+        WHERE table_schema = 'public'
+          AND table_name = 'outbox_events'
+          AND column_name = 'lease_expires_at'
+      ) AS available
+    `
+    return result[0]?.available ?? false
+  }
+
   private async enqueueEmailNotification(
     transaction: Prisma.TransactionClient,
     input: {
@@ -1162,6 +1194,16 @@ export class PrismaDatabase
   }
 
   async getProfile(userId: string): Promise<UserProfile | null> {
+    try {
+      return await this.getProfileOnce(userId)
+    } catch (error) {
+      if (!isTransientDatabaseConnectionError(error)) throw error
+      await new Promise((resolve) => setTimeout(resolve, 150))
+      return this.getProfileOnce(userId)
+    }
+  }
+
+  private async getProfileOnce(userId: string): Promise<UserProfile | null> {
     const avatarColumnAvailable = await this.hasAvatarPathColumn()
     const user = await this.client.user.findUnique({
       where: { id: userId },

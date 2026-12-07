@@ -39,9 +39,11 @@ npm run dev
 
 Before running, copy `.env.example` to `.env`. Use a dedicated Supabase
 development project, not the previously configured shared/production project.
-Point `DATABASE_URL` to the connection mode selected for the persistent API
-runtime and `DIRECT_URL` to the direct/session connection used for Prisma
-migrations. Set `DATABASE_POOL_MAX` to a safe per-instance connection cap
+For a persistent API runtime, use Supabase's direct connection when the host
+supports IPv6; otherwise use the session-mode pooler (port 5432). Reserve the
+transaction-mode pooler (port 6543) for serverless or edge workloads.
+`DIRECT_URL` should use a direct/session connection for Prisma migrations.
+Set `DATABASE_POOL_MAX` to a safe per-instance connection cap
 (default 5), then verify maximum API instances multiplied by this value, plus
 worker and operational connections, stays below the Supabase pool's backend
 connection budget. Set `SUPABASE_URL` and

@@ -51,6 +51,7 @@ import type {
   ProviderApplicationInput,
   ProviderVerificationSummary,
   CustomerVerificationSummary,
+  UserProfile,
   UserProfileStore,
 } from "./auth/types.js"
 
@@ -377,7 +378,15 @@ export async function buildApp({
         .send({ error: "Admin authorization is unavailable." })
     }
 
-    const profile = await profileStore.getProfile(request.authPrincipal.id)
+    let profile: UserProfile | null
+    try {
+      profile = await profileStore.getProfile(request.authPrincipal.id)
+    } catch (error) {
+      request.log.error({ err: error }, "Unable to load the profile for admin authorization")
+      return reply
+        .code(503)
+        .send({ error: "Admin authorization is temporarily unavailable." })
+    }
 
     if (
       !profile ||

@@ -978,7 +978,7 @@ export default function AuthExperience({
                   : "Create a hirer account to post jobs, compare worker bids, and choose who does the work."}
               </p>
               <p className="auth-inline-note">
-                {adminInvitationSignup ? "Creating this account alone does not grant admin access. The invitation is checked against your verified account email and can only be used once." : intent === "supplier" ? "You can use this account to hire workers too. After you apply, we’ll review your profile before you can start finding jobs. Identity verification is a separate step." : "Your OddJobs account can use any workspace assigned to it. You can apply to add worker access later."}
+                {adminInvitationSignup ? "Creating this account alone does not grant admin access. The invitation is checked against your verified account email and can only be used once." : intent === "supplier" ? "Worker and hirer accounts are separate. Use a different email address or phone number than your hirer account. After signup, submit your worker profile and ID for review to activate worker access." : "Your OddJobs account can use any workspace assigned to it. Worker registration requires a separate account."}
               </p>
               <form className="auth-form" onSubmit={handleSignup}>
                 <label className="auth-field">

@@ -913,6 +913,33 @@ test("consumer profiles cannot access admin routes", async () => {
   await app.close()
 })
 
+test("admin routes return 503 when profile lookup is unavailable", async () => {
+  const unavailableProfileStore: UserProfileStore = {
+    ...profileStore,
+    getProfile: async () => {
+      throw new Error("Database connection closed")
+    },
+  }
+  const app = await buildApp({
+    config,
+    database: null,
+    authVerifier,
+    profileStore: unavailableProfileStore,
+    adminStore,
+  })
+
+  const response = await app.inject({
+    method: "GET",
+    url: "/v1/admin/users",
+    headers: { authorization: "Bearer admin-token" },
+  })
+
+  assert.equal(response.statusCode, 503)
+  assert.equal(response.json().error, "Admin authorization is temporarily unavailable.")
+
+  await app.close()
+})
+
 test("admin user reads are paginated and written to the audit trail", async () => {
   adminEvents.length = 0
 

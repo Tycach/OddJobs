@@ -15,6 +15,7 @@ import {
 
 import { POLICY_VERSIONS } from "./TermsDialog"
 import { requiresProfileNameCompletion } from "./profileCompletion"
+import { getSignupRedirectUrl } from "./signupRedirect"
 
 export type AuthMethod = "phone" | "email"
 
@@ -1563,7 +1564,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               ? { account_intent: signup.intent }
               : {}),
           },
-          ...(signup.emailRedirectTo ? { emailRedirectTo: signup.emailRedirectTo } : {}),
+          ...(signup.emailRedirectTo
+            ? { emailRedirectTo: signup.emailRedirectTo }
+            : method === "email" && signup.intent === "supplier"
+              ? { emailRedirectTo: getSignupRedirectUrl(window.location.origin, signup.intent) }
+              : {}),
         }
       : { shouldCreateUser: false }
 
@@ -1654,7 +1659,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ...(intent === "supplier" ? { account_intent: intent } : {}),
       },
 
-      emailRedirectTo: emailRedirectTo ?? `${window.location.origin}/login?workspace=${intent === "supplier" ? "provider" : "consumer"}`,
+      emailRedirectTo: emailRedirectTo ?? getSignupRedirectUrl(window.location.origin, intent),
     }
 
     const result =
@@ -2688,7 +2693,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       )
       .subscribe((status) => {
         if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
-          console.error("Unable to subscribe to marketplace updates.", status)
+          console.warn("Marketplace live updates are unavailable; periodic refresh remains active.", status)
         }
       })
 

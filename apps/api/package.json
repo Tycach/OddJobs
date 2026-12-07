@@ -14,7 +14,7 @@
     "start": "node dist/server.js",
     "admin:bootstrap": "npm run build && node scripts/bootstrap-admin.mjs",
     "pretest": "npm run generate",
-    "test": "tsx --test test/app.test.ts test/security.test.ts test/hiring-policy.test.ts test/email.test.ts ../../src/app/access.test.ts",
+    "test": "tsx --test test/app.test.ts test/security.test.ts test/hiring-policy.test.ts test/email.test.ts ../../src/app/access.test.ts ../../src/auth/signupRedirect.test.ts",
     "pretypecheck": "npm run generate",
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "db:migrate:dev": "prisma migrate dev",

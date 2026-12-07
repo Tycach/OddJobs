@@ -245,7 +245,7 @@ function verifierSecret(secret: string): string {
 function getVerifiedActionUrl(
   supabaseUrl: string,
 
-  webOrigin: string,
+  redirectTo: string,
 
   tokenHash: string,
 
@@ -261,7 +261,7 @@ function getVerifiedActionUrl(
 
   url.searchParams.set("type", action)
 
-  url.searchParams.set("redirect_to", new URL("/", webOrigin).toString())
+  url.searchParams.set("redirect_to", redirectTo)
 
   return url.toString()
 }
@@ -314,7 +314,7 @@ function createAuthEmails(
           getVerifiedActionUrl(
             supabaseUrl,
 
-            webOrigin,
+            emailData.redirect_to,
 
             emailData.token_hash_new,
 
@@ -332,7 +332,7 @@ function createAuthEmails(
           getVerifiedActionUrl(
             supabaseUrl,
 
-            webOrigin,
+            emailData.redirect_to,
 
             emailData.token_hash,
 
@@ -358,7 +358,7 @@ function createAuthEmails(
       authEmail(
         recipient,
 
-        getVerifiedActionUrl(supabaseUrl, webOrigin, tokenHash, action),
+        getVerifiedActionUrl(supabaseUrl, emailData.redirect_to, tokenHash, action),
       ),
     ]
   }
@@ -382,7 +382,7 @@ function createAuthEmails(
         getVerifiedActionUrl(
           supabaseUrl,
 
-          webOrigin,
+          emailData.redirect_to,
 
           emailData.token_hash,
 
